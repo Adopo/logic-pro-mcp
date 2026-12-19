@@ -486,6 +486,17 @@ struct TrackDispatcher: OperationTraceDispatching {
             }
             let traceID = await startTraceIfEnabled(command: command)
             let routedParams = channelParams
+            // Logic 13.0 (7801), measured 2026-12-19 (fr, Mixer hidden): with another track
+            // selected, the rename's own exclusive-selection step cannot move the selection (the
+            // rail write is a no-op and #1600 selects through a visible Mixer strip) and refused
+            // selection_not_exclusive, while track.select reached the target over MCU. The plain
+            // index route therefore first asks track.select for the target; the rename keeps its
+            // own exclusivity read-back, so a selection that did not land still writes nothing.
+            if physical == nil, routedParams["expected_name"] == nil {
+                _ = await withWriteBoundaryArmed(traceID) {
+                    await router.route(operation: "track.select", params: ["index": String(index)])
+                }
+            }
             let result = await withWriteBoundaryArmed(traceID) {
                 await AXTrackBinding.$current.withValue(physical) {
                     await AXTrackBinding.$corroboratedIndex.withValue(
