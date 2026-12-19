@@ -436,6 +436,32 @@ extension AccessibilityChannel {
         return reading
     }
 
+    /// The text typed into Logic's tempo field. The parameter arrives as `97.0`, and a French Logic
+    /// 13.0 (measured 2026-12-19) reads its field with a comma decimal separator: typing `97.0`
+    /// set the tempo to 970 and `120.0` to the 990 ceiling, while `97,5` set 97.5. An integral
+    /// tempo is typed with no separator at all, which every locale reads the same way; a
+    /// fractional one uses the current locale's separator.
+    /// Whether the double-click left the tempo entry focused: the Tempo slider itself (Logic 13.0
+    /// (7801) edits it in place and keeps AX focus on the slider, measured 2026-12-19) or a text
+    /// field. nil when the focus or its role does not read, so only a positively read other
+    /// element stops the typing (an unreadable focus keeps the earlier behaviour).
+    static func tempoEntryFieldFocused(slider: AXUIElement, runtime: AXLogicProElements.Runtime) -> Bool? {
+        guard let app = AXLogicProElements.appRoot(runtime: runtime),
+              let focused: AXUIElement = AXHelpers.getAttribute(
+                app, kAXFocusedUIElementAttribute as String, runtime: runtime.ax),
+              let role: String = AXHelpers.getAttribute(focused, kAXRoleAttribute as String, runtime: runtime.ax)
+        else { return nil }
+        return CFEqual(focused, slider) || role == (kAXTextFieldRole as String)
+    }
+
+    static func tempoEntryText(_ tempo: Double, locale: Locale = .current) -> String {
+        if tempo.rounded() == tempo, abs(tempo) < 1_000_000 { return String(Int(tempo)) }
+        let separator = locale.decimalSeparator ?? "."
+        return String(format: "%.4f", tempo)
+            .replacingOccurrences(of: "\\.?0+$", with: "", options: .regularExpression)
+            .replacingOccurrences(of: ".", with: separator)
+    }
+
     static func defaultSetTempo(
         params: [String: String],
         runtime: AXLogicProElements.Runtime = .production,
@@ -603,7 +629,17 @@ extension AccessibilityChannel {
             )
             AXMouseHelper.doubleClick(at: center, runtime: mouseRuntime)
             Thread.sleep(forTimeInterval: 0.12)
-            AXMouseHelper.typeNumericString(tempoStr, runtime: mouseRuntime)
+            // The digits go out as Unicode on a placeholder key code. Typed anywhere but an open
+            // text field they would reach Logic as key commands (on AZERTY, Quantize), so they are
+            // typed only when the double-click left a text field focused.
+            guard tempoEntryFieldFocused(slider: slider, runtime: runtime) != false else {
+                return .error(HonestContract.encodeStateC(
+                    error: .readbackUnavailable,
+                    hint: "The tempo field did not open for editing after the double-click; no digit was typed and the tempo is unchanged.",
+                    extras: baseExtras.merging(["via": "slider", "write_attempted": false]) { _, new in new }
+                ))
+            }
+            AXMouseHelper.typeNumericString(tempoEntryText(tempoValue), runtime: mouseRuntime)
             Thread.sleep(forTimeInterval: 0.05)
             AXMouseHelper.pressReturn(runtime: mouseRuntime)
             // Reads at once and waits only while the tempo has not reached the typed value (the old
