@@ -75,7 +75,7 @@ struct LoudnessMeter {
     static let truePeakTapsPerPhase = 16
     static let truePeakKaiserBeta = 5.0
 
-    private struct Coefficients {
+    struct Coefficients {
         var b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0
     }
 
@@ -120,7 +120,7 @@ struct LoudnessMeter {
 
     // MARK: Coefficients
 
-    private static func shelfCoefficients(sampleRate fs: Double) -> Coefficients {
+    static func shelfCoefficients(sampleRate fs: Double) -> Coefficients {
         let f0 = 1681.974450955533
         let gainDb = 3.999843853973347
         let q = 0.7071752369554196
