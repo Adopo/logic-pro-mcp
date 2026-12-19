@@ -316,6 +316,7 @@ enum AXLocalePolicy {
         canonical: "Show Mixer",
         variants: ["Hide Mixer", "믹서 보기", "믹서 가리기", "Mixer einblenden", "Mixer ausblenden",
                    "Mostrar mezclador", "Ocultar mezclador", "Afficher la table de mixage", "Masquer la table de mixage",
+                   "Afficher Table de mixage", "Masquer Table de mixage",
                    "Mostra mixer", "Nascondi mixer", "ミキサーを表示", "ミキサーを非表示", "Mostrar Mixer", "Ocultar Mixer",
                    "显示混音器", "隐藏混音器", "顯示混音器", "隱藏混音器"],
         rationale: "Discovers the dynamic Mixer action before structural readback. The MAMobileGeneralUI Show/Hide Mixer keys describe exactly the two actions read on the opened EN/KO desktop menu; bare Mixer and preferences rows do not. Shipped additional discovery values do not establish native ten-locale navigation or restoration.",
@@ -326,14 +327,14 @@ enum AXLocalePolicy {
     /// Discovery and direction are distinct: a known opposite action never authorizes the leaf.
     static let mixerMenuShowDirection = LabelSet(
         canonical: "Show Mixer",
-        variants: ["믹서 보기", "Mixer einblenden", "Mostrar mezclador", "Afficher la table de mixage",
+        variants: ["믹서 보기", "Mixer einblenden", "Mostrar mezclador", "Afficher la table de mixage", "Afficher Table de mixage",
                    "Mostra mixer", "ミキサーを表示", "Mostrar Mixer", "显示混音器", "顯示混音器"],
         rationale: "Own dynamic Show Mixer action direction, from the same action row as discovery. Native locale/navigation scope is unchanged.",
         derivedFrom: "logic-canon://strings/Contents%2FFrameworks%2FMAMobileGeneralUI.framework%2FVersions%2FA%2FResources%2FLocalizable.strings/en/Show%20Mixer#value"
     )
     static let mixerMenuHideDirection = LabelSet(
         canonical: "Hide Mixer",
-        variants: ["믹서 가리기", "Mixer ausblenden", "Ocultar mezclador", "Masquer la table de mixage",
+        variants: ["믹서 가리기", "Mixer ausblenden", "Ocultar mezclador", "Masquer la table de mixage", "Masquer Table de mixage",
                    "Nascondi mixer", "ミキサーを非表示", "Ocultar Mixer", "隐藏混音器", "隱藏混音器"],
         rationale: "Own dynamic Hide Mixer action direction, from the same action row as discovery. Native locale/navigation scope is unchanged.",
         derivedFrom: "logic-canon://strings/Contents%2FFrameworks%2FMAMobileGeneralUI.framework%2FVersions%2FA%2FResources%2FLocalizable.strings/en/Hide%20Mixer#value"
