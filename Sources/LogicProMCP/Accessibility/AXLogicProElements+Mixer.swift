@@ -988,11 +988,18 @@ extension AXLogicProElements {
             guard case .success(let raw?) = read, let number = raw as? NSNumber else { return nil }
             switch number.doubleValue { case 0: return false; case 1: return true; default: return nil }
         }
-        guard let owner = binding.owners.last,
+        // Logic 13.0 (7801), French UI, measured 2026-12-19: the Mixer toolbar
+        // AXGroup("Table de mixage") and the strip AXLayoutArea("Table de mixage") are siblings
+        // under an unnamed AXGroup("groupe"), with no named wrapper above them, so `owners` is
+        // empty. The area's direct parent is then the owner; the single named toolbar among its
+        // children is still required below, so an unrelated parent reads nothing.
+        let fallbackOwner = binding.path.count >= 2 ? binding.path[binding.path.count - 2] : nil
+        guard let owner = binding.owners.last ?? fallbackOwner,
               try text(owner, kAXRoleAttribute) == (kAXGroupRole as String),
               let ownerChildren = try children(owner) else {
             return .init(presentation: result, elements: elements)
         }
+        if binding.owners.isEmpty { elements.append(owner) }
         // Discovery and presentation are separate AX reads. Re-observe every retained
         // edge from this owner to the inner area, including 12.3's unnamed wrapper.
         guard let ownerIndex = binding.path.lastIndex(where: { CFEqual($0, owner) }),
