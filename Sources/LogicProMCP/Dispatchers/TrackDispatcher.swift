@@ -44,6 +44,25 @@ struct TrackDispatcher: OperationTraceDispatching {
     }
 
     /// Shared by scalar rename and cleanup preflight; neither path may truncate a name.
+    /// A rename refused because the target could not be made the only selected track, before any
+    /// name write (`selection_not_exclusive` with `write_attempted:false`).
+    /// `message` with `evidence` merged in when it is a JSON object; unchanged otherwise.
+    static func addingEvidence(_ evidence: [String: Any], to message: String) -> String {
+        guard let data = message.data(using: .utf8),
+              var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return message }
+        json.merge(evidence) { _, new in new }
+        guard let out = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+              let text = String(data: out, encoding: .utf8) else { return message }
+        return text
+    }
+
+    static func isPreWriteSelectionRefusal(_ message: String) -> Bool {
+        guard let data = message.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return json["error"] as? String == "selection_not_exclusive"
+            && json["write_attempted"] as? Bool == false
+    }
+
     static func renameNameFailure(_ name: String) -> CallTool.Result? {
         guard !name.isEmpty else {
             return toolInvalidParamsResult(
@@ -486,18 +505,42 @@ struct TrackDispatcher: OperationTraceDispatching {
             }
             let traceID = await startTraceIfEnabled(command: command)
             let routedParams = channelParams
-            let result = await withWriteBoundaryArmed(traceID) {
-                await AXTrackBinding.$current.withValue(physical) {
-                    await AXTrackBinding.$corroboratedIndex.withValue(
-                        ["index", "track"].contains(where: { params[$0] != nil }) ? index : nil
-                    ) {
-                        await AXTrackBinding.$ordinaryRenameAcquisition.withValue(
-                            physical != nil && params["expected_name"] == nil
+            func routeRename() async -> ChannelResult {
+                await withWriteBoundaryArmed(traceID) {
+                    await AXTrackBinding.$current.withValue(physical) {
+                        await AXTrackBinding.$corroboratedIndex.withValue(
+                            ["index", "track"].contains(where: { params[$0] != nil }) ? index : nil
                         ) {
-                            await router.route(operation: "track.rename", params: routedParams)
+                            await AXTrackBinding.$ordinaryRenameAcquisition.withValue(
+                                physical != nil && params["expected_name"] == nil
+                            ) {
+                                await router.route(operation: "track.rename", params: routedParams)
+                            }
                         }
                     }
                 }
+            }
+            var result = await routeRename()
+            // Logic 13.0 (7801), measured 2026-12-19 (fr, Mixer hidden): with another track
+            // selected, the rename's own exclusive-selection step cannot move the selection (the
+            // rail write is a no-op; #1600 selects through a visible Mixer strip) and refuses
+            // selection_not_exclusive before any write, while track.select reaches the target
+            // over MCU. The plain index route retries ONCE after track.select, and only after that
+            // pre-write refusal; the rename keeps its own exclusivity read-back.
+            if physical == nil, params["target_ref"] == nil, routedParams["expected_name"] == nil,
+               !result.isSuccess, Self.isPreWriteSelectionRefusal(result.message) {
+                let selectResult = await withWriteBoundaryArmed(traceID) {
+                    await router.route(operation: "track.select", params: ["index": String(index)])
+                }
+                let selected = channelResultIsVerified(selectResult)
+                if selected { result = await routeRename() }
+                // The selection moved either way: say so, and whether the rename was retried.
+                let evidence: [String: Any] = ["selection_write_attempted": true,
+                                               "retried_after_select": selected,
+                                               "retry_select_verified": selected]
+                result = result.isSuccess
+                    ? .success(Self.addingEvidence(evidence, to: result.message))
+                    : .error(Self.addingEvidence(evidence, to: result.message))
             }
             guard result.isSuccess else {
                 return await finalizeTrace(
