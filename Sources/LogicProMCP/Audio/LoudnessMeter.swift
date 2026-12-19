@@ -312,8 +312,12 @@ struct LoudnessMeter {
                 integratedReason = "silent_below_absolute_gate_minus_70_lufs"
             } else {
                 let mean = absGated.reduce(0, +) / Double(absGated.count)
-                let relativeGate = Self.lufs(mean)! + Self.relativeGateLu
-                let gated = absGated.filter { (Self.lufs($0) ?? -.infinity) > relativeGate }
+                let gated: [Double]
+                if let base = Self.lufs(mean) {
+                    gated = absGated.filter { (Self.lufs($0) ?? -.infinity) > base + Self.relativeGateLu }
+                } else {
+                    gated = []
+                }
                 gatedCount = gated.count
                 if !gated.isEmpty {
                     integrated = Self.lufs(gated.reduce(0, +) / Double(gated.count))
@@ -334,7 +338,7 @@ struct LoudnessMeter {
                 rangeReason = "silent_below_absolute_gate_minus_70_lufs"
             } else {
                 let mean = absGated.reduce(0, +) / Double(absGated.count)
-                let relativeGate = Self.lufs(mean)! + Self.rangeRelativeGateLu
+                let relativeGate = (Self.lufs(mean) ?? .infinity) + Self.rangeRelativeGateLu
                 let levels = absGated.compactMap { Self.lufs($0) }.filter { $0 > relativeGate }.sorted()
                 if levels.isEmpty {
                     rangeReason = "silent_below_relative_gate"
