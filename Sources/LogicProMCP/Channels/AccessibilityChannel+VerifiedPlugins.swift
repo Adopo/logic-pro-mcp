@@ -648,8 +648,9 @@ extension AccessibilityChannel {
             // X is a plain letter: it goes out through the shared layout switch, and the window is
             // read again inside it, directly in front of the post (2026-12-08 review IME-01).
             switch actuators.keyInputSource.withKeyCommandLayout(keyCode: 7, flags: [], settleAfter: { $0 }, {
+                (postedKeyCode: CGKeyCode) in
                 guard windowCurrent() else { return false }
-                return actuators.postKeyEvent(7, [], pid)
+                return actuators.postKeyEvent(postedKeyCode, [], pid)
             }) {
             case let .posted(sent, posting):
                 keySent = sent

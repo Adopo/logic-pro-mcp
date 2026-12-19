@@ -23,6 +23,8 @@ struct KeyCommandInputSource: Sendable {
     let selectInputSource: @Sendable (String) -> Bool
     let layoutLetter: @Sendable (String, CGKeyCode) -> String?
     let layoutIsEnabled: @Sendable (String) -> Bool
+    /// The key code typing a lowercase letter in the current keyboard layout (nil: unreadable).
+    let currentLayoutKeyCode: @Sendable (String) -> CGKeyCode?
     let sleepMicros: @Sendable (useconds_t) -> Void
     let settleMicros: useconds_t
 
@@ -32,6 +34,7 @@ struct KeyCommandInputSource: Sendable {
         selectInputSource: @escaping @Sendable (String) -> Bool,
         layoutLetter: @escaping @Sendable (String, CGKeyCode) -> String?,
         layoutIsEnabled: @escaping @Sendable (String) -> Bool,
+        currentLayoutKeyCode: @escaping @Sendable (String) -> CGKeyCode? = { _ in nil },
         sleepMicros: @escaping @Sendable (useconds_t) -> Void,
         settleMicros: useconds_t = CGEventChannel.inputSourceSwitchSettleMicros
     ) {
@@ -40,6 +43,7 @@ struct KeyCommandInputSource: Sendable {
         self.selectInputSource = selectInputSource
         self.layoutLetter = layoutLetter
         self.layoutIsEnabled = layoutIsEnabled
+        self.currentLayoutKeyCode = currentLayoutKeyCode
         self.sleepMicros = sleepMicros
         self.settleMicros = settleMicros
     }
@@ -51,6 +55,7 @@ struct KeyCommandInputSource: Sendable {
             selectInputSource: runtime.selectInputSource,
             layoutLetter: runtime.layoutLetter,
             layoutIsEnabled: runtime.layoutIsEnabled,
+            currentLayoutKeyCode: runtime.currentLayoutKeyCode,
             sleepMicros: runtime.sleepMicros,
             settleMicros: runtime.inputSourceSettleMicros
         )
@@ -147,15 +152,20 @@ struct KeyCommandInputSource: Sendable {
     /// `body` runs after the switch and its wait, so it is where a caller re-checks its own target,
     /// focus and frontmost conditions immediately before the post. The switched layout is read
     /// once more directly before `body`; if it is no longer current, nothing is posted.
+    ///
+    /// `body` receives the key code to post. It differs from `keyCode` only when no layout was
+    /// switched and the current layout types another character on that key (AZERTY types `,` on
+    /// `kVK_ANSI_M`): then it is the key that types the same U.S. letter in the current layout,
+    /// because Logic and macOS match letter key commands by the character typed, not the key.
     func withKeyCommandLayout<T>(
         keyCode: CGKeyCode,
         flags: CGEventFlags,
         includeControlChords: Bool = false,
         settleAfter: (T) -> Bool = { _ in true },
-        _ body: () throws -> T
+        _ body: (CGKeyCode) throws -> T
     ) rethrows -> Outcome<T> {
         guard Self.needsASCIILayout(keyCode, flags: flags, includeControlChords: includeControlChords) else {
-            return .posted(try body(), .notALetter)
+            return .posted(try body(currentLayoutKey(for: keyCode)), .notALetter)
         }
         // Held from the first source read, the ASCII fast path included, through the post and the
         // restore: a source read while another caller has ABC selected would read ABC as the
@@ -166,7 +176,7 @@ struct KeyCommandInputSource: Sendable {
             return .refused(Refusal(source: nil, failure: nil, restore: nil))
         }
         guard !source.isASCIICapable else {
-            return .posted(try body(), .asciiSource(id: source.id))
+            return .posted(try body(currentLayoutKey(for: keyCode)), .asciiSource(id: source.id))
         }
         switch switchToASCIICapableLayout(from: source, keyCode: keyCode) {
         case let .refused(failure, restore):
@@ -179,7 +189,7 @@ struct KeyCommandInputSource: Sendable {
             }
             let value: T
             do {
-                value = try body()
+                value = try body(keyCode)
             } catch {
                 _ = restore(originalID)
                 throw error
@@ -189,6 +199,27 @@ struct KeyCommandInputSource: Sendable {
             return .posted(value, .switched(
                 originalID: originalID, layoutID: layoutID, restore: restore(originalID)))
         }
+    }
+
+    /// The form for a body that posts `keyCode` itself; it never receives the current-layout key.
+    /// Production callers that post a letter use the form whose body takes the key code.
+    func withKeyCommandLayout<T>(
+        keyCode: CGKeyCode,
+        flags: CGEventFlags,
+        includeControlChords: Bool = false,
+        settleAfter: (T) -> Bool = { _ in true },
+        _ body: () throws -> T
+    ) rethrows -> Outcome<T> {
+        try withKeyCommandLayout(keyCode: keyCode, flags: flags, includeControlChords: includeControlChords,
+                                 settleAfter: settleAfter, { (_: CGKeyCode) in try body() })
+    }
+
+    /// The key that types the U.S. letter of `keyCode` in the current layout; `keyCode` itself
+    /// when it is not a letter key, or the current layout cannot be read or has no such key.
+    func currentLayoutKey(for keyCode: CGKeyCode) -> CGKeyCode {
+        guard let letter = CGEventChannel.Shortcut.usLetters[keyCode],
+              let mapped = currentLayoutKeyCode(letter) else { return keyCode }
+        return mapped
     }
 
     /// #1039: select the ASCII-capable layout for a plain letter whose current source is not

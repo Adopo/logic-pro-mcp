@@ -50,6 +50,9 @@ actor CGEventChannel: Channel {
         /// #1039 review R2: whether the input source with this id is enabled, the only kind
         /// `selectInputSource` can select. The default says no.
         let layoutIsEnabled: @Sendable (String) -> Bool
+        /// The key code that types `letter` (lowercase, no modifier) in the CURRENT keyboard layout,
+        /// nil when it cannot be read. See `CGEventChannel.readCurrentLayoutKeyCode`.
+        let currentLayoutKeyCode: @Sendable (String) -> CGKeyCode?
         /// #1039: the wait after a switched layout reads back as current, before the key, and
         /// again after the key, before the user's source is selected back
         /// (`inputSourceSwitchSettleMicros`).
@@ -94,6 +97,7 @@ actor CGEventChannel: Channel {
             selectInputSource: @escaping @Sendable (String) -> Bool = { _ in false },
             layoutLetter: @escaping @Sendable (String, CGKeyCode) -> String? = { _, _ in nil },
             layoutIsEnabled: @escaping @Sendable (String) -> Bool = { _ in false },
+            currentLayoutKeyCode: @escaping @Sendable (String) -> CGKeyCode? = { _ in nil },
             inputSourceSettleMicros: useconds_t = CGEventChannel.inputSourceSwitchSettleMicros,
             onScreenWindowList: @escaping @Sendable () -> [[String: Any]]? = { nil },
             focusedApplicationPID: @escaping @Sendable () -> pid_t? = { nil },
@@ -111,6 +115,7 @@ actor CGEventChannel: Channel {
             self.selectInputSource = selectInputSource
             self.layoutLetter = layoutLetter
             self.layoutIsEnabled = layoutIsEnabled
+            self.currentLayoutKeyCode = currentLayoutKeyCode
             self.inputSourceSettleMicros = inputSourceSettleMicros
             self.onScreenWindowList = onScreenWindowList
             self.focusedApplicationPID = focusedApplicationPID
@@ -132,6 +137,7 @@ actor CGEventChannel: Channel {
             selectInputSource: { CGEventChannel.selectEnabledInputSource(id: $0) },
             layoutLetter: { CGEventChannel.readLayoutLetter(layoutID: $0, keyCode: $1) },
             layoutIsEnabled: { CGEventChannel.isEnabledInputSource(id: $0) },
+            currentLayoutKeyCode: { CGEventChannel.readCurrentLayoutKeyCode(letter: $0) },
             onScreenWindowList: AXLogicProElements.Runtime.liveOnScreenWindowList,
             focusedApplicationPID: { ProcessUtils.focusedApplicationPID() },
             canPostEvents: { CGPreflightPostEventAccess() }
@@ -205,6 +211,38 @@ actor CGEventChannel: Channel {
         )
         guard status == noErr, length > 0 else { return nil }
         return String(utf16CodeUnits: characters, count: length)
+    }
+
+    /// The key code that types `letter` with no modifier in the current keyboard LAYOUT
+    /// (`TISCopyCurrentKeyboardLayoutInputSource`), scanning the main-block keys 0...50. nil when
+    /// the layout has no Unicode key map or no main-block key types the letter.
+    ///
+    /// Measured 2026-12-19 on Logic 13.0 (7801), French UI, `com.apple.keylayout.French` (AZERTY):
+    /// `kVK_ANSI_M` (46) types `,` there, so the Mute key command posted as 46 opened Logic's
+    /// "Go to Position" window instead of muting. The key that types `m` on AZERTY is 41.
+    static func readCurrentLayoutKeyCode(letter: String) -> CGKeyCode? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let rawData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+            return nil
+        }
+        let data = Unmanaged<CFData>.fromOpaque(rawData).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(data) else { return nil }
+        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+        let wanted = letter.lowercased()
+        for keyCode in UInt16(0)...UInt16(50) {
+            var deadKeyState: UInt32 = 0
+            var characters = [UniChar](repeating: 0, count: 4)
+            var length = 0
+            let status = UCKeyTranslate(
+                layout, keyCode, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+                OptionBits(kUCKeyTranslateNoDeadKeysBit), &deadKeyState, characters.count, &length, &characters
+            )
+            if status == noErr, length > 0,
+               String(utf16CodeUnits: characters, count: length).lowercased() == wanted {
+                return CGKeyCode(keyCode)
+            }
+        }
+        return nil
     }
 
     /// #1039 review R2: whether an enabled input source has this id. A disabled layout still reads
@@ -495,8 +533,8 @@ actor CGEventChannel: Channel {
         let sent: Bool
         let posting: KeyCommandInputSource.Posting
         switch KeyCommandInputSource(runtime).withKeyCommandLayout(
-            keyCode: shortcut.keyCode, flags: shortcut.flags, settleAfter: { $0 }, {
-                runtime.postKeyEvent(shortcut.keyCode, shortcut.flags, pid)
+            keyCode: shortcut.keyCode, flags: shortcut.flags, settleAfter: { $0 }, { keyCode in
+                runtime.postKeyEvent(keyCode, shortcut.flags, pid)
             }) {
         case let .refused(refusal):
             return Self.retainingFrontmostError(Self.inputSourceRefusal(
