@@ -3323,7 +3323,7 @@ extension AccessibilityChannel {
             let outcome = keyRuntime.inputSource.withKeyCommandLayout(
                 keyCode: keyCode, flags: modifiers, includeControlChords: true,
                 settleAfter: { if case .posted(true) = $0 { return true } else { return false } }, {
-                () -> Leg in
+                (postedKeyCode: CGKeyCode) -> Leg in
                 // A flip of an earlier post that published during the wait is credited, never re-posted.
                 if anyPosted, armValue() == expected { return .lateFlip }
                 guard processRuntime.logicIsFrontmost(),
@@ -3335,7 +3335,7 @@ extension AccessibilityChannel {
                 // No new key after the deadline (checkpoint immediately before the post).
                 if isCancelled() { return .stop }
                 // Only a SUCCESSFUL post can be credited for a subsequent transition.
-                return .posted(keyRuntime.postFlaggedKeyEvent(keyCode, modifiers))
+                return .posted(keyRuntime.postFlaggedKeyEvent(postedKeyCode, modifiers))
             })
             let posted: Bool
             switch outcome {
@@ -3458,7 +3458,7 @@ extension AccessibilityChannel {
             keyCode: CGKeyCode,
             flags: CGEventFlags,
             pollMatched: (Int) -> Bool,
-            postKey: () -> Void
+            postKey: (CGKeyCode) -> Void
         ) -> RungOutcome {
             if let refusal = syntheticKeyFocusRefusal(runtime: runtime) {
                 return .refused(refusal)
@@ -3505,9 +3505,9 @@ extension AccessibilityChannel {
                 let outcome = keyRuntime.inputSource.withKeyCommandLayout(
                     keyCode: keyCode, flags: flags, includeControlChords: true,
                     settleAfter: { if case .posted = $0 { return true } else { return false } }, {
-                    () -> KeyAttempt in
+                    (postedKeyCode: CGKeyCode) -> KeyAttempt in
                     if let stop = gates() { return stop }
-                    postKey()
+                    postKey(postedKeyCode)
                     return .posted(landed: pollMatched(syntheticKeyRetryPollMs))
                 })
                 switch outcome {
@@ -3541,15 +3541,15 @@ extension AccessibilityChannel {
         switch buttonName {
         case AXLocalePolicy.trackSoloButton.canonical:
             let keyRung: TrackToggleRung = ("keyboard-solo", syntheticKeyRetryPollMs, { poll in
-                retryingKeyOutcome(keyCode: trackSoloKeyCode, flags: [], pollMatched: poll) {
-                    _ = keyRuntime.postKeyEvent(trackSoloKeyCode)
+                retryingKeyOutcome(keyCode: trackSoloKeyCode, flags: [], pollMatched: poll) { postedKeyCode in
+                    _ = keyRuntime.postKeyEvent(postedKeyCode)
                 }
             })
             return includePress ? [pressRung, keyRung] : [keyRung]
         case AXLocalePolicy.trackMuteButton.canonical:
             let keyRung: TrackToggleRung = ("keyboard-mute", syntheticKeyRetryPollMs, { poll in
-                retryingKeyOutcome(keyCode: trackMuteKeyCode, flags: [], pollMatched: poll) {
-                    _ = keyRuntime.postKeyEvent(trackMuteKeyCode)
+                retryingKeyOutcome(keyCode: trackMuteKeyCode, flags: [], pollMatched: poll) { postedKeyCode in
+                    _ = keyRuntime.postKeyEvent(postedKeyCode)
                 }
             })
             return includePress ? [pressRung, keyRung] : [keyRung]
@@ -3582,8 +3582,8 @@ extension AccessibilityChannel {
                             + "recording; any bare key triggers a global command) — configure a modifier chord"
                     ))
                 }
-                return retryingKeyOutcome(keyCode: code, flags: flags, pollMatched: poll) {
-                    _ = keyRuntime.postFlaggedKeyEvent(code, flags)
+                return retryingKeyOutcome(keyCode: code, flags: flags, pollMatched: poll) { postedKeyCode in
+                    _ = keyRuntime.postFlaggedKeyEvent(postedKeyCode, flags)
                 }
             })
             return includePress ? [pressRung, keyRung] : [keyRung]

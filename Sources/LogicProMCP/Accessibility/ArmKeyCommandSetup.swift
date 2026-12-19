@@ -466,8 +466,9 @@ enum ArmKeyCommandSetup {
             // same layout switch; Logic is read frontmost again directly in front of the post.
             let optionK = runtime.inputSource.withKeyCommandLayout(
                 keyCode: optionKKeyCode, flags: optionFlag, includeControlChords: true, settleAfter: { $0 }, {
+                (postedKeyCode: CGKeyCode) in
                 guard runtime.logicIsFrontmost(), !mutationBlocked() else { return false }
-                return runtime.postChord(optionKKeyCode, optionFlag)
+                return runtime.postChord(postedKeyCode, optionFlag)
             })
             if case let .posted(_, posting) = optionK, let failure = Self.restoreFailureSentence(posting) {
                 return fail(stage: "input_source_restore_failed", hint: failure + " Setup terminated unsuccessfully.")
@@ -756,14 +757,14 @@ enum ArmKeyCommandSetup {
         switch runtime.inputSource.withKeyCommandLayout(
             keyCode: keyCode, flags: modifiers, includeControlChords: true,
             settleAfter: { if case .posted(true) = $0 { return true } else { return false } }, {
-            () -> LearnPost in
+            (postedKeyCode: CGKeyCode) -> LearnPost in
             if mutationBlocked() { return .stopped("deadline") }
             guard runtime.logicIsFrontmost() else { return .stopped("logic_not_frontmost") }
             guard elementSelected(selectedNode, runtime: runtime),
                   commandMatchesName(commandEl, runtime: runtime) else { return .stopped("selection_drifted") }
             guard focusedWindowIs(kcWindow, runtime: runtime),
                   checkboxState(learn, runtime: runtime) == true else { return .stopped("key_commands_not_focused") }
-            return .posted(runtime.postChord(keyCode, modifiers))
+            return .posted(runtime.postChord(postedKeyCode, modifiers))
         }) {
         case let .posted(.posted(sent), posting):
             chordPosted = sent
