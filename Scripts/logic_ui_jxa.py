@@ -79,6 +79,12 @@ def save_panel_snapshot_source() -> str:
         "  if (role === \"AXStaticText\" && (name || value)) {",
         "    bucket.static_texts.push(name || value);",
         "  }",
+        # Logic 13.0 (7801), macOS 27, fr-FR, measured 2026-12-19: walking the save panel's
+        # sidebar outline and file browser (network volumes included) made one snapshot exceed the
+        # 12 s run_jxa timeout, so every presence check after the settings confirm timed out and
+        # the bounce never reached its destination step. No button, text field or settings marker
+        # this snapshot looks for lives inside a list, outline, table or browser.
+        "  if (role === \"AXOutline\" || role === \"AXBrowser\" || role === \"AXTable\" || role === \"AXList\") return;",
         "  const children = safe(() => node.uiElements(), []);",
         "  for (let index = 0; index < children.length; index += 1) {",
         "    walk(children[index], bucket, depth + 1);",
