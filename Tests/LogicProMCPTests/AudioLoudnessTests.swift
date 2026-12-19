@@ -15,7 +15,14 @@ private func writeSignal(
         .appendingPathComponent("logicpromcp-loudness-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent("signal.wav")
-    let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels)!
+    let format: AVAudioFormat
+    if channels > 2 {
+        // Multichannel formats need an explicit layout (5.1: L R C LFE Ls Rs).
+        let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_5_1_A)!
+        format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channelLayout: layout)
+    } else {
+        format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels)!
+    }
     let frames = AVAudioFrameCount((sampleRate * seconds).rounded())
     let file = try AVAudioFile(forWriting: url, settings: format.settings)
     let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
