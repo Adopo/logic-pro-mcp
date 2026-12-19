@@ -1589,8 +1589,10 @@ enum AXLocalePolicy {
 
     static let chordTrackMenuItem = LabelSet(
         canonical: "Chord Track",
-        variants: ["코드 트랙", "コードトラック", "Akkordspur", "Pista de acordes", "Piste d’accords", "Traccia Accordo", "Pista de Acordes", "和弦轨道", "和弦音軌"],
-        rationale: "Track > Global Tracks > Chord Track menu item; its AXMenuItemMarkChar says whether the Chord Track is shown (#1588). ko read 2026-12-15 on Logic 13.0 (7801). Values are Apple's row in all ten locales.",
+        variants: ["코드 트랙", "コードトラック", "Akkordspur", "Pista de acordes", "Piste d’accords", "Traccia Accordo", "Pista de Acordes", "和弦轨道", "和弦音軌",
+                   "Afficher Piste d’accords", "Masquer Piste d’accords"],
+        rationale: "Track > Global Tracks > Chord Track menu item; its AXMenuItemMarkChar says whether the Chord Track is shown (#1588). ko read 2026-12-15 on Logic 13.0 (7801). Values are Apple's row in all ten locales."
+            + " fr read 2026-12-19 on Logic 13.0 (7801): the French item carries its verb, `Afficher Piste d’accords` (shown: `Masquer Piste d’accords`); the lane, not the title, stays the visibility witness.",
         derivedFrom: "logic-canon://strings/Contents%2FFrameworks%2FLogic.framework%2FVersions%2FA%2FResources%2FLocalizable.strings/en/Chord%20Track#value"
     )
 
