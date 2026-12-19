@@ -1070,9 +1070,11 @@ extension AXLogicProElements {
                 }
                 let expectedRole = isModeGroup ? kAXRadioButtonRole : kAXCheckBoxRole
                 guard controlRole == (expectedRole as String) else { continue }
-                guard let description = try text(control, kAXDescriptionAttribute) else {
-                    return .init(presentation: result, elements: elements)
-                }
+                // Logic 13.0 (7801), measured 2026-12-19 (fr): the strip-width AXRadioGroup's two
+                // AXRadioButtons carry no AXDescription. A control without one names no mode or
+                // filter; it stays a non-match, so a real mode/filter group with an unnamed
+                // control still fails `matches.count == controls.count` below.
+                guard let description = try text(control, kAXDescriptionAttribute) else { continue }
                 let labels = isModeGroup ? modeLabels : filterLabels
                 let keys = labels.filter { $0.1.containsNormalized(description) }
                 if keys.count == 1 { matches.append((keys[0].0, control)) }
