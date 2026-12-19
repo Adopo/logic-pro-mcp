@@ -2052,7 +2052,7 @@ enum AXLocalePolicy {
 
     static let transportRecordControl = LabelSet(
         canonical: "Record",
-        variants: ["녹음", "録音", "Aufnahme", "Grabar", "Enregistrement", "Registra", "Grava", "录音", "錄音"],
+        variants: ["녹음", "録音", "Aufnahme", "Grabar", "Enregistrement", "Enregistrer", "Registra", "Grava", "录音", "錄音"],
         rationale: "Identifies the Record transport control; excluded by arm-tokens at the call site; read-only."
             + " Apple's row is Localizable `StrTransportBtns|||Record`, the label the control bar draws:"
             + " it was read live on 2026-09-28 as `Enregistrement`, `Grava` and `錄音` on a French,"

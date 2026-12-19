@@ -436,6 +436,19 @@ extension AccessibilityChannel {
         return reading
     }
 
+    /// The text typed into Logic's tempo field. The parameter arrives as `97.0`, and a French Logic
+    /// 13.0 (measured 2026-12-19) reads its field with a comma decimal separator: typing `97.0`
+    /// set the tempo to 970 and `120.0` to the 990 ceiling, while `97,5` set 97.5. An integral
+    /// tempo is typed with no separator at all, which every locale reads the same way; a
+    /// fractional one uses the current locale's separator.
+    static func tempoEntryText(_ tempo: Double, locale: Locale = .current) -> String {
+        if tempo.rounded() == tempo, abs(tempo) < 1_000_000 { return String(Int(tempo)) }
+        let separator = locale.decimalSeparator ?? "."
+        return String(format: "%.4f", tempo)
+            .replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
+            .replacingOccurrences(of: ".", with: separator)
+    }
+
     static func defaultSetTempo(
         params: [String: String],
         runtime: AXLogicProElements.Runtime = .production,
@@ -603,7 +616,7 @@ extension AccessibilityChannel {
             )
             AXMouseHelper.doubleClick(at: center, runtime: mouseRuntime)
             Thread.sleep(forTimeInterval: 0.12)
-            AXMouseHelper.typeNumericString(tempoStr, runtime: mouseRuntime)
+            AXMouseHelper.typeNumericString(tempoEntryText(tempoValue), runtime: mouseRuntime)
             Thread.sleep(forTimeInterval: 0.05)
             AXMouseHelper.pressReturn(runtime: mouseRuntime)
             // Reads at once and waits only while the tempo has not reached the typed value (the old

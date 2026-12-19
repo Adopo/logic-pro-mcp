@@ -1365,6 +1365,20 @@ extension AccessibilityChannel {
     /// and #523. One entry, the one that was measured.
     private static let rolesThatCannotHostASheet: Set<String> = [kAXCellRole as String]
 
+    /// Containers whose subtree is not walked by the sheet scan. A sheet is attached to a window,
+    /// never to a row or cell of a table, outline, list or browser, so these subtrees cannot hold
+    /// one; their own role is still read in the direct-child pass, so a sheet published at that
+    /// level is still found.
+    ///
+    /// Measured 2026-12-19, Logic 13.0 fr-FR, default template with the Library open: the arrange
+    /// window held 1441 AXRow and 5761 AXCell elements, one whole-window census took 14-19 s, and
+    /// `transport.set_tempo` spent its whole 25 s deadline inside this walk before its write (State B
+    /// `effect_unknown_after_timeout`). With the Library closed the same call was State A in 0.6 s.
+    private static let rolesNotWalkedForSheets: Set<String> = [
+        kAXRowRole as String, kAXCellRole as String, kAXColumnRole as String,
+        kAXTableRole as String, kAXOutlineRole as String, kAXListRole as String, kAXBrowserRole as String,
+    ]
+
     /// Searches one level before descending through the fallback tree. A sheet
     /// is normally a direct `AXChildren` child of its host, so inspecting the
     /// direct roles first avoids spending the scan inside unrelated siblings
@@ -1471,6 +1485,7 @@ extension AccessibilityChannel {
 
             // Only descend after the direct-child pass did not find a sheet.
             for (child, role, index) in nonSheetChildren {
+                if let role, rolesNotWalkedForSheets.contains(role) { continue }
                 switch findSheetDescendantLookup(
                     in: child,
                     maxDepth: maxDepth - 1,
