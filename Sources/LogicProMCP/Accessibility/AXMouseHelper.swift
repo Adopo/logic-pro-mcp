@@ -270,9 +270,17 @@ enum AXMouseHelper {
     /// ASCII digits, `.`, `-` and `Return` are supported — sufficient for
     /// tempo / locator numeric entry.
     static func typeNumericString(_ s: String, runtime: Runtime = .production) {
+        // Posted as Unicode characters, not ANSI virtual key codes. The key code names a physical
+        // key, and the character it types depends on the layout: on a French AZERTY Mac
+        // (com.apple.keylayout.French, measured 2026-12-19 on Logic 13.0) kVK_ANSI_9 and
+        // kVK_ANSI_7 type `ç` and `è`, so `set_tempo 97` typed `çè`, the tempo field never
+        // committed and the operation fell through to the keyboard fallback. The filter below is
+        // unchanged: only digits, `.` and `-` are posted.
         for ch in s {
-            guard let keyCode = numericKeyCode(for: ch) else { continue }
-            postKey(keyCode, runtime: runtime)
+            guard numericKeyCode(for: ch) != nil else { continue }
+            for unit in String(ch).utf16 {
+                _ = runtime.postUnicodeScalar(unit)
+            }
             runtime.sleepMicros(15_000)
         }
     }
@@ -325,6 +333,7 @@ enum AXMouseHelper {
         case "8": return 0x1C
         case "9": return 0x19
         case ".": return 0x2F   // kVK_ANSI_Period
+        case ",": return 0x2B   // kVK_ANSI_Comma (decimal separator in fr, de, es, it, pt)
         case "-": return 0x1B   // kVK_ANSI_Minus
         default:  return nil
         }
