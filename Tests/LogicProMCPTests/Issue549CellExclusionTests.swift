@@ -54,7 +54,9 @@ struct Issue549CellExclusionTests {
 
         let read = AccessibilityChannel.readModalSignalsAndAlertTarget(runtime: runtime)
 
-        #expect(childrenReads.current() > 0, "the AXCell's AXChildren failure seam must fire, or this test proves nothing")
+        // Since the Logic 13 modal-scan narrowing (tables, lists, rows and cells are not walked),
+        // the AXCell's failing AXChildren is never read at all: the strongest form of exclusion.
+        #expect(childrenReads.current() == 0, "an AXCell is not descended into by the modal scan")
         #expect(read.unreadableReason == nil, "an AXCell that cannot host a sheet must not poison the scan verdict")
         #expect(read.sheetScanFailureDetail == nil)
         #expect(!read.signals.sheetPresent)
@@ -140,8 +142,8 @@ struct Issue549CellExclusionTests {
         let read = AccessibilityChannel.readModalSignalsAndAlertTarget(runtime: runtime)
 
         #expect(
-            childrenReads.current() > 0,
-            "the failing AXCell subtree must actually be visited before the sheet is found, or this test proves nothing about narrowing safety"
+            childrenReads.current() == 0,
+            "the failing AXCell subtree is not walked, and the sheet beside it is still found"
         )
         #expect(read.signals.sheetPresent)
         #expect(read.unreadableReason == nil)

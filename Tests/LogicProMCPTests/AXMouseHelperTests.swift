@@ -91,8 +91,18 @@ private final class AXMouseHelperRecorder: @unchecked Sendable {
     AXMouseHelper.pressReturn(runtime: runtime)
     AXMouseHelper.pressEscape(runtime: runtime)
 
-    #expect(recorder.keyEvents == [0x12, 0x13, 0x2F, 0x1B, 0x24, 0x35])
+    // Digits and separators go out as Unicode characters (an ANSI key code types `ç`/`è` for 9/7
+    // on AZERTY); only Return and Escape remain key codes.
+    #expect(recorder.keyEvents == [0x24, 0x35])
+    #expect(recorder.unicodeEvents == Array("12.-".utf16))
     #expect(recorder.sleeps == [15_000, 15_000, 15_000, 15_000])
+}
+
+@Test func axMouseHelperNumericTypingPostsTheCommaDecimalSeparatorAsUnicode() {
+    let recorder = AXMouseHelperRecorder()
+    AXMouseHelper.typeNumericString("97,5", runtime: recorder.runtime())
+    #expect(recorder.keyEvents.isEmpty)
+    #expect(recorder.unicodeEvents == Array("97,5".utf16))
 }
 
 @Test func axMouseHelperTextTypingInjectsUnicodeScalars() {
