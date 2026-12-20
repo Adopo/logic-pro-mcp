@@ -21,12 +21,24 @@ enum AXPluginTrackBinding {
         let strip: AXUIElement
     }
 
+    /// The track index the plug-in surface uses for the project's main output strip (`strip: "stereo_out"`).
+    /// The output strip has no Arrange track, so it is bound by its strip name instead; it is never a
+    /// real header index (`track_index_absent` for any project with fewer tracks than this).
+    static let outputStripTrack = 99_999
+
+    /// The main output strip's name as Logic 13.0 shows it: `Stereo Out` in the Mixer of a French Logic
+    /// (fr-FR, 2026-12-20) as of an English one.
+    static let outputStripNames: Set<String> = ["Stereo Out"]
+
     static func resolve(
         track: Int, mixer: AXUIElement, runtime: AXLogicProElements.Runtime,
         onRefusal: ((String) -> Void)? = nil,
         onRefusalHeaderIndex: ((Int) -> Void)? = nil
     ) -> Binding? {
         guard track >= 0 else { onRefusal?("invalid_track_index"); return nil }
+        if track == outputStripTrack {
+            return resolveOutputStrip(mixer: mixer, runtime: runtime, onRefusal: onRefusal)
+        }
         let windowRead = AXLogicProElements.arrangeWindowVerifiedRead(runtime: runtime)
         guard case .found(let window) = windowRead else {
             if case .unreadable(let stage, let status) = windowRead {
@@ -99,6 +111,44 @@ enum AXPluginTrackBinding {
         return Binding(trackIndex: track, trackName: name, mixerStripIndex: matching[0].0,
                        ambiguousEditorTitle: ambiguousTitle,
                        window: window, header: headers[track], mixer: mixer, strip: matching[0].1)
+    }
+
+    /// The main output strip, bound by its unique strip name. `header` holds the strip itself (there is no
+    /// Arrange header); `ambiguousEditorTitle` is set when any track or other strip carries the same name, so
+    /// an editor window titled after it can never be taken for this strip's.
+    static func resolveOutputStrip(
+        mixer: AXUIElement, runtime: AXLogicProElements.Runtime, onRefusal: ((String) -> Void)? = nil
+    ) -> Binding? {
+        let windowRead = AXLogicProElements.arrangeWindowVerifiedRead(runtime: runtime)
+        guard case .found(let window) = windowRead else { onRefusal?("arrange_window_unavailable"); return nil }
+        let failures = AXPluginInstanceIdentity.FailedReads()
+        let ax = AXPluginInstanceIdentity.noting(failures, over: runtime.ax)
+        guard let enumeration = AXLogicProElements.stripEnumeration(in: mixer, runtime: ax),
+              enumeration.unreadableChildren == 0, !failures.any else {
+            onRefusal?("mixer_strips_unavailable"); return nil
+        }
+        var matching: [(Int, AXUIElement, String)] = []
+        var names: [String] = []
+        for (index, strip) in enumeration.strips.enumerated() {
+            guard case .success(.some(let stripName)) = AXPluginInstanceIdentity.stripNameResult(strip, runtime: runtime.ax) else {
+                onRefusal?("strip_name_unavailable"); return nil
+            }
+            names.append(stripName)
+            if outputStripNames.contains(stripName) { matching.append((index, strip, stripName)) }
+        }
+        guard matching.count == 1 else { onRefusal?("output_strip_not_unique"); return nil }
+        let name = matching[0].2
+        var ambiguous = names.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) == name }.count != 1
+        if case .read(let headers) = AXLogicProElements.allTrackHeadersVerifiedRead(in: window, runtime: runtime) {
+            for header in headers {
+                guard case .success(.some(let trackName)) = AXValueExtractors.extractTrackNameResult(
+                    from: header, runtime: runtime.ax) else { ambiguous = true; break }
+                if trackName.trimmingCharacters(in: .whitespacesAndNewlines) == name { ambiguous = true }
+            }
+        } else { ambiguous = true }
+        return Binding(trackIndex: outputStripTrack, trackName: name, mixerStripIndex: matching[0].0,
+                       ambiguousEditorTitle: ambiguous, window: window, header: matching[0].1,
+                       mixer: mixer, strip: matching[0].1)
     }
 
     /// The acquired Mixer's owning window, not whichever Mixer a global search currently finds.
