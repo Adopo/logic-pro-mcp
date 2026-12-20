@@ -246,10 +246,12 @@ struct ControlsViewSliderParameterWriterTests {
         #expect(chroma.parameters.first { $0.id == "room_type" }?.writeMethod == nil)
         #expect(tape.parameters.first { $0.id == "delay_time" }?.writeMethod == nil)
         #expect(tape.parameters.first { $0.id == "note" }?.writeMethod == nil)
-        // Only the rows written live claim a measurement.
-        let dry = try #require(chroma.parameters.first { $0.id == "dry" })
-        #expect(dry.provenance.inferenceReason?.contains("measured live 2026-12-19 fr-FR Logic 13.0 7801") == true)
-        let size = try #require(chroma.parameters.first { $0.id == "size" })
-        #expect(size.provenance.inferenceReason?.contains("itself was not written live") == true)
+        // Every writable row names its own live measurement.
+        for (entry, keys, plugin) in [(chroma, chromaKeys, "chromaverb"), (tape, tapeKeys, "tape_delay")] {
+            for key in keys {
+                let param = try #require(entry.parameters.first { $0.id == key })
+                #expect(param.provenance.inferenceReason?.contains("measured live 2026-12-19/20 fr-FR Logic 13.0 7801: \(plugin) \(key)") == true)
+            }
+        }
     }
 }

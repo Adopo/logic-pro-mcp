@@ -1201,14 +1201,15 @@ enum StockPluginCatalog {
     /// value is an integer step inside the slider's own [AXMinValue, AXMaxValue]; the
     /// engineering display (%, ms, s, Hz, dB...) is reported verbatim, never converted,
     /// so `valueRange` stays nil and the bounds are read from the live slider.
-    /// `measured` rows were written live; the others share the row shape but not the proof.
+    /// Only `measured` rows (written live) become writable; any other slider row keeps its
+    /// read-only metadata until it is measured (fail closed, review 2026-12-20).
     private static func controlsViewSliderWritable(
         _ rows: [StockPluginParameterMetadata], measured: Set<String>, plugin: String
     ) -> [StockPluginParameterMetadata] {
         rows.map { row in
             guard row.controlsViewControlRole == "AXSlider",
-                  row.readbackMethod == "ax_controls_view_slider_display" else { return row }
-            let isMeasured = measured.contains(row.id)
+                  row.readbackMethod == "ax_controls_view_slider_display",
+                  measured.contains(row.id) else { return row }
             return StockPluginParameterMetadata(
                 id: row.id, displayName: row.displayName, unit: row.unit, valueRange: nil,
                 writeMethod: "ax_controls_view_slider_axvalue", readbackMethod: row.readbackMethod,
@@ -1218,19 +1219,14 @@ enum StockPluginCatalog {
                 provenance: StockPluginProvenance(
                     source: "live_logic",
                     method: "controls_view_bare_slider_axvalue_write",
-                    observedAt: "2026-12-19",
+                    observedAt: "2026-12-20",
                     logicVersion: "13.0 (7801)",
                     locale: "fr-FR",
                     sourcePath: nil,
-                    inferenceReason: isMeasured
-                        ? "measured live 2026-12-19 fr-FR Logic 13.0 7801, ChromaVerb dry/wet: AXValue set on the bare slider moved the parameter exactly and the display slider read it back"
-                        : "same Controls-view row shape as the ChromaVerb dry/wet rows measured live 2026-12-19 fr-FR Logic 13.0 7801; \(plugin) \(row.id) itself was not written live",
-                    evidence: isMeasured
-                        ? ["AXValue:=30 on the bare AXSlider -> display AXSlider AXValue=30, AXValueDescription=30 %",
-                           "AXValue:=30 on the display AXSlider moved one step only; AXIncrement moved ten steps",
-                           "label match ignores the final colon and one space before it (fr 'Dry :', en 'Dry:')"]
-                        : ["row shape: AXStaticText + AXGroup(display AXSlider) + bare AXSlider with AXValueIndicator",
-                           "read-only row observation: \(row.provenance.evidence.first ?? "")"]
+                    inferenceReason: "measured live 2026-12-19/20 fr-FR Logic 13.0 7801: \(plugin) \(row.id) written through set_param_verified on the bare slider, State A with the display slider read back",
+                    evidence: ["AXValue:=30 on the bare AXSlider -> display AXSlider AXValue=30, AXValueDescription=30 % (ChromaVerb wet)",
+                               "AXValue:=30 on the display AXSlider moved one step only; AXIncrement moved ten steps",
+                               "label match ignores the final colon and one space before it (fr 'Dry :', en 'Dry:')"]
                 )
             )
         }
@@ -1426,7 +1422,9 @@ enum StockPluginCatalog {
     // Delay Time uses the single-slider reader, as the Stereo Delay delay times do:
     // logic-canon://madsp/Tape%20Delay/-/23#name
     //   value: Delay Time
-    private static let tapeDelayParameters = controlsViewSliderWritable(tapeDelayReads, measured: [], plugin: "tape_delay")
+    private static let tapeDelayParameters = controlsViewSliderWritable(
+        tapeDelayReads, measured: ["dry", "wet", "feedback", "low_cut", "high_cut", "flutter_rate", "flutter_intensity"],
+        plugin: "tape_delay")
 
     private static let tapeDelayReads = controlsViewReads([
         ("note", AXLocalePolicy.pluginNoteTitle, "Note:", "AXPopUpButton"),
@@ -1487,7 +1485,9 @@ enum StockPluginCatalog {
     //   value: Dry
     // logic-canon://madsp/ChromaVerb/-/2#name
     //   value: Wet
-    private static let chromaVerbParameters = controlsViewSliderWritable(chromaVerbReads, measured: ["dry", "wet"], plugin: "chromaverb")
+    private static let chromaVerbParameters = controlsViewSliderWritable(
+        chromaVerbReads, measured: ["dry", "wet", "predelay", "decay_time", "size", "density", "distance"],
+        plugin: "chromaverb")
 
     private static let chromaVerbReads = controlsViewReads([
         ("room_type", "Room Type", "Room Type:", "AXPopUpButton"),
