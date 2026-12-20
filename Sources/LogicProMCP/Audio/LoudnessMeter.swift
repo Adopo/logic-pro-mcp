@@ -89,6 +89,13 @@ struct LoudnessMeter {
     private var hopAccumulator = 0.0
     private var hopFill = 0
     private(set) var hopEnergies: [Double] = []
+    /// Set when the measurement is refused or stopped (unsupported sample rate, too long); the
+    /// loudness fields are then null with this reason, and nothing more is accumulated.
+    private(set) var unavailableReason: String?
+    /// 4 hours of 100 ms hops: the meter keeps one Double per hop, so a caller that raises the
+    /// analyzer's duration/frame bounds cannot make it allocate without limit.
+    static let maxHops = 144_000
+    static let supportedSampleRates: ClosedRange<Double> = 8_000...768_000
 
     // True peak
     let oversampling: Int
@@ -99,9 +106,15 @@ struct LoudnessMeter {
 
     init(sampleRate: Double, channelCount: Int) {
         self.channelCount = channelCount
-        self.hopSize = max(1, Int((sampleRate * 0.1).rounded()))
-        self.shelf = Self.shelfCoefficients(sampleRate: sampleRate)
-        self.highPass = Self.highPassCoefficients(sampleRate: sampleRate)
+        // The K-filter shelf (f0 1682 Hz) is unstable below ~3.4 kHz and a tiny rate makes one
+        // hop per sample; an infinite or huge rate overflows Int. Such rates are refused and the
+        // filters are built for 48 kHz only so the arithmetic stays finite.
+        let supported = sampleRate.isFinite && Self.supportedSampleRates.contains(sampleRate)
+        let rate = supported ? sampleRate : 48_000
+        if !supported { self.unavailableReason = "unsupported_sample_rate" }
+        self.hopSize = max(1, Int((rate * 0.1).rounded()))
+        self.shelf = Self.shelfCoefficients(sampleRate: rate)
+        self.highPass = Self.highPassCoefficients(sampleRate: rate)
         self.weights = Self.channelWeights(channelCount: channelCount)
         self.state = [Double](repeating: 0, count: 4 * channelCount)
         self.oversampling = sampleRate <= 50_000 ? 4 : (sampleRate <= 100_000 ? 2 : 1)
@@ -192,7 +205,11 @@ struct LoudnessMeter {
     // MARK: Streaming
 
     mutating func process(_ channelData: UnsafePointer<UnsafeMutablePointer<Float>>, frames: Int) {
-        guard frames > 0 else { return }
+        guard frames > 0, unavailableReason == nil else { return }
+        if hopEnergies.count >= Self.maxHops {
+            unavailableReason = "too_long_for_loudness"
+            return
+        }
         let shelf = self.shelf
         let highPass = self.highPass
         for frame in 0..<frames {
@@ -228,7 +245,12 @@ struct LoudnessMeter {
     private mutating func trackPeaks(channel: Int, samples: UnsafePointer<Float>, frames: Int) {
         var peak: Float = 0
         vDSP_maxmgv(samples, 1, &peak, vDSP_Length(frames))
-        if peak.isFinite { samplePeak = max(samplePeak, peak) }
+        if !peak.isFinite {
+            // An Inf/NaN sample would hide every finite peak of this block: scan the finite ones.
+            peak = 0
+            for i in 0..<frames where samples[i].isFinite { peak = max(peak, abs(samples[i])) }
+        }
+        samplePeak = max(samplePeak, peak)
         guard oversampling > 1 else { return }
         interpolate(channel: channel, input: UnsafeBufferPointer(start: samples, count: frames))
     }
@@ -280,6 +302,23 @@ struct LoudnessMeter {
     }
 
     mutating func finish(truncated: Bool) -> AudioAnalyzer.Loudness {
+        if let reason = unavailableReason {
+            let peak = samplePeak > 0 ? max(20.0 * log10(Double(samplePeak)), -120.0) : -120.0
+            return AudioAnalyzer.Loudness(
+                method: "itu_r_bs1770_4",
+                integratedLufs: nil,
+                integratedUnavailableReason: reason,
+                loudnessRangeLu: nil,
+                loudnessRangeUnavailableReason: reason,
+                truePeakDbtp: peak.isFinite ? (peak * 1000.0).rounded() / 1000.0 : -120.0,
+                truePeakOversampling: 1,
+                momentaryMaxLufs: nil,
+                shortTermMaxLufs: nil,
+                blockCount: 0,
+                gatedBlockCount: 0,
+                complete: false
+            )
+        }
         flushInterpolator()
         let hops = hopEnergies
         var prefix = [Double](repeating: 0, count: hops.count + 1)
