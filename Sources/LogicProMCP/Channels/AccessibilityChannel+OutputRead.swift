@@ -2460,7 +2460,16 @@ extension AccessibilityChannel {
                 if let reason = retainedAuthorityRefusal(lastStep: true) { return (.staleSnapshot, reason) }
                 let auxExpectedAtFootprint = extras["aux_creation_expected"] as? Bool
                 let requiresSingleton = request.modeChange == nil && request.destination == nil
-                    || auxExpectedAtFootprint == true
+                    || (auxExpectedAtFootprint == true && request.creation == nil)
+                if request.creation != nil, auxExpectedAtFootprint == true {
+                    // A fresh Send to an unused Bus: the sole empty control and the strip's whole Send footprint
+                    // must still be the ones read before the menu opened.
+                    guard sameOriginalSendControl(),
+                          AXLogicProElements.sendSlotObservations(in: physical.strip, runtime: runtime.ax) == protectedSends else {
+                        return (.staleSnapshot,
+                            "The retained empty Send or its footprint changed before the press; nothing was selected.")
+                    }
+                }
                 if requiresSingleton {
                     guard let assigned,
                           let live = soleAssignedSend(in: physical.strip, runtime: runtime.ax),
