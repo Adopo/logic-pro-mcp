@@ -4583,11 +4583,14 @@ extension AXLocalePolicy {
         return checks.count == 1 && postFaderTitles.contains(checks[0])
     }
 
-    static let noSendTitles: Set<String> = ["No Send", "센드 없음"]
-    static let postPanTitles: Set<String> = ["Post Pan", "포스트 패닝"]
-    static let preFaderTitles: Set<String> = ["Pre Fader", "프리 페이더"]
-    static let postFaderTitles: Set<String> = ["Post Fader", "포스트 페이더"]
-    static let independentPanTitles: Set<String> = ["Independent Pan", "독립 패닝"]
+    // fr-FR members read live on 2026-12-20 (Logic 13.0 7801, macOS 27): the send slot menu of an
+    // empty send lists `Panoramique indépendant`, `Post-balance`, `Post-fader`, `Pré-fader`,
+    // `Pas d’envoi` (checked) and a `Bus` submenu, and nothing else (no Output submenu).
+    static let noSendTitles: Set<String> = ["No Send", "센드 없음", "Pas d’envoi"]
+    static let postPanTitles: Set<String> = ["Post Pan", "포스트 패닝", "Post-balance"]
+    static let preFaderTitles: Set<String> = ["Pre Fader", "프리 페이더", "Pré-fader"]
+    static let postFaderTitles: Set<String> = ["Post Fader", "포스트 페이더", "Post-fader"]
+    static let independentPanTitles: Set<String> = ["Independent Pan", "독립 패닝", "Panoramique indépendant"]
     // Use the same ordered compositions the command-name policy verifies.
     // A language alone cannot choose between the two Chinese scripts.
     static let metronomeSearchNames: [String: String] = {

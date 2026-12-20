@@ -237,7 +237,7 @@ struct MixerDispatcher: OperationTraceDispatching {
             let removing = params["destination"] == .object(["kind": .string("no_send")])
             let destination = params["destination"].flatMap { Self.outputAssignmentParam($0, field: "destination").assignment }
             let creating = params["expected_current"] == .object(["kind": .string("no_send")])
-                && params["replace_existing"] == .bool(false) && destination == .stereoOutput
+                && params["replace_existing"] == .bool(false) && destination.map(Self.isFreshSendDestination) == true
             let expected = params["expected_current"].flatMap { Self.outputAssignmentParam($0, field: "expected_current").assignment }
             // Creating an Aux strip is a side effect of choosing an unused Bus; it needs its own literal opt-in.
             let createAux: Bool
@@ -247,8 +247,8 @@ struct MixerDispatcher: OperationTraceDispatching {
             case .invalid: return toolInvalidParamsResult("allow_create_aux, when given, must be a literal boolean; true applies only to replacing an occupied send with {kind:bus}")
             }
             if createAux {
-                guard !creating, !removing, case .bus? = destination else {
-                    return toolInvalidParamsResult("allow_create_aux:true applies only to replacing an occupied send with {kind:bus, number:N}, replace_existing:true")
+                guard !removing, case .bus? = destination else {
+                    return toolInvalidParamsResult("allow_create_aux:true applies only to a send written to {kind:bus, number:N} (fresh or replacing)")
                 }
             }
             guard params.keys.allSatisfy({ allowed.contains($0) }),
@@ -258,7 +258,7 @@ struct MixerDispatcher: OperationTraceDispatching {
                   params["destination"] != nil,
                   removing || destination.map(isOutputSink) == true,
                   creating || expected.map(isOutputSink) == true else {
-                return toolInvalidParamsResult("set_send_output_verified requires an exact physical Mixer target_ref and source-census ordinal: occupied physical/stereo/existing-bus replacement requires replace_existing:true; fresh sole-empty Stereo creation requires expected_current:no_send and replace_existing:false. "
+                return toolInvalidParamsResult("set_send_output_verified requires an exact physical Mixer target_ref and source-census ordinal: occupied physical/stereo/existing-bus replacement requires replace_existing:true; fresh sole-empty creation (Stereo, or a Bus that a strip already reads as its input) requires expected_current:no_send and replace_existing:false. "
                     + Self.busCreationHint)
             }
             guard verifiedGate.tryAcquire() else {
@@ -954,10 +954,18 @@ struct MixerDispatcher: OperationTraceDispatching {
         + "call inspect_session with allow_ui_navigation:true (Tracks mixer view, List Editors closed) and use the "
         + "mixer_strip_ref it returns. Nothing was written."
     static let busCreationHint =
-        "A fresh Send is created to stereo_output only. To send to a bus, create the Stereo Send first, run "
-        + "inspect_session with allow_ui_navigation:true for a fresh strip reference, then call again with "
-        + "replace_existing:true, expected_current:{kind:stereo_output} and destination {kind:bus, number:N}. A bus "
-        + "no strip reads as its input needs allow_create_aux:true: Logic then creates the Aux strip itself."
+        "A fresh Send is created to stereo_output, or to a bus that a strip already reads as its input "
+        + "(Logic 13 offers no Output submenu in a Send menu, only Bus). A bus no strip reads needs a receiver first "
+        + "(set_input_bus_verified on a strip), or, from an occupied send, replace_existing:true, "
+        + "expected_current:{kind:stereo_output|bus} and allow_create_aux:true: Logic then creates the Aux strip itself."
+
+    /// What a fresh sole-empty Send may be created to: the Stereo Output (Logic 12 offers it under the
+    /// Send menu's Output submenu), or a Bus (Logic 13 fr-FR, 2026-12-20: the Send menu of an empty
+    /// send has only a Bus submenu). The bus still needs an existing receiver: the channel refuses
+    /// `bus_has_no_receiver` before pressing anything, and Aux creation stays on the occupied path.
+    static func isFreshSendDestination(_ assignment: OutputAssignment) -> Bool {
+        switch assignment { case .stereoOutput, .bus: true; default: false }
+    }
 
     static func outputAssignmentParam(
         _ value: Value,

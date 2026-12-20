@@ -414,13 +414,13 @@ extension AccessibilityChannel {
             switch assignment { case .stereoOutput, .physical, .bus: true; default: false }
         }
         let creating = params["replace_existing"] == "false" && params["expected_current"] == "no_send"
-            && params["destination"] == OutputAssignment.stereoOutput.token
+            && params["destination"].flatMap(OutputAssignment.init(token:)).map(MixerDispatcher.isFreshSendDestination) == true
         let expected = params["expected_current"].flatMap(OutputAssignment.init(token:))
         let createAux = params["allow_create_aux"] == "true"
         if params["allow_create_aux"] != nil {
-            guard createAux, !creating, case .bus? = params["destination"].flatMap(OutputAssignment.init(token:)) else {
+            guard createAux, case .bus? = params["destination"].flatMap(OutputAssignment.init(token:)) else {
                 return .error(HonestContract.encodeStateC(error: .invalidParams,
-                    hint: "allow_create_aux:true applies only to replacing an occupied send with a Bus destination.",
+                    hint: "allow_create_aux:true applies only to a Send written to a Bus destination.",
                     extras: ["operation": "mixer.set_send_output_verified", "write_attempted": false]))
             }
         }
@@ -563,6 +563,14 @@ extension AccessibilityChannel {
         }
         guard matches.count == 1 else { return nil }
         return (matches[0], current[matches[0]])
+    }
+
+    /// The pre-press peer facts a fresh Send to an unused Bus is verified against: Logic adds one Aux
+    /// strip reading that Bus, and every other strip must repeat these facts in order.
+    struct FreshAuxBaseline: Sendable {
+        let facts: [StripFacts]
+        let ownerIndex: Int
+        let bus: Int
     }
 
     /// Invocation-local immutable AX handles. Sendability grants no action
@@ -2234,8 +2242,9 @@ extension AccessibilityChannel {
                             + "source was retired); nothing was selected."
                     }
                 }
-                if lastStep, extras["aux_creation_expected"] as? Bool == true {
+                if lastStep, extras["aux_creation_expected"] as? Bool == true, request.creation == nil {
                     // Post-press renewal needs the singleton source footprint and the pre-press layout.
+                    // (A fresh creation carries its own sole-empty footprint and peer census instead.)
                     guard singleton != nil else {
                         return "An Aux is created only from a source with exactly one occupied Send and a complete empty-slot footprint; nothing was selected."
                     }
@@ -2566,12 +2575,21 @@ extension AccessibilityChannel {
                     extras: extras, runtime: runtime, timing: timing)
             }
             if let creation = request.creation {
-                guard axPopupAbsent, cgPopupAbsent,
-                      request.destination == .stereoOutput else {
+                guard axPopupAbsent, cgPopupAbsent, let destination = request.destination,
+                      MixerDispatcher.isFreshSendDestination(destination) else {
                     return uncertain("Fresh creation lost its original empty control or owned popup absence.")
                 }
+                var auxBaseline: FreshAuxBaseline?
+                if extras["aux_creation_expected"] as? Bool == true {
+                    guard case .bus(let bus) = destination, let facts = auxEvidence.facts,
+                          let ownerIndex = auxEvidence.ownerIndex, facts.count == population.count,
+                          population.firstIndex(where: { CFEqual($0, physical.strip) }) == ownerIndex else {
+                        return uncertain("Fresh creation expected a new Aux but has no complete pre-press peer baseline.")
+                    }
+                    auxBaseline = .init(facts: facts, ownerIndex: ownerIndex, bus: bus)
+                }
                 return await finishFreshSendCreation(original: physical, population: population, peerSlots: creation.peerSlots,
-                    extras: extras, runtime: runtime, timing: timing)
+                    destination: destination, createdAux: auxBaseline, extras: extras, runtime: runtime, timing: timing)
             }
             if request.destination == nil {
                 guard axPopupAbsent, cgPopupAbsent, let assigned, let singleton, let expected = request.expected,

@@ -890,7 +890,40 @@ struct Issue291AssignedSendMenuTests {
         let body = try #require(sharedJSONObject(sharedToolText(result)))
         #expect(body["error"] as? String == "invalid_params", "\(body)")
         let hint = try #require(body["hint"] as? String)
-        #expect(hint.contains(name == "string" ? "must be a literal boolean" : "applies only to replacing an occupied send"), "\(hint)")
+        #expect(hint.contains(name == "string" ? "must be a literal boolean" : "applies only to a send written to"), "\(hint)")
+    }
+
+    // Logic 13.0 fr-FR (2026-12-20): an empty Send's menu offers only a Bus submenu, so a first Send can only be a
+    // Bus. A fresh creation to a Bus, with or without allow_create_aux, passes parameter validation.
+    @Test("a fresh sole-empty Send to a Bus passes parameter validation", arguments: [false, true])
+    func freshBusCreationIsAValidRequest(createAux: Bool) async throws {
+        var params: [String: Value] = ["target_ref": .string("mix_x"), "ordinal": .int(0),
+            "destination": .object(["kind": .string("bus"), "number": .int(1)]),
+            "expected_current": .object(["kind": .string("no_send")]), "replace_existing": .bool(false)]
+        if createAux { params["allow_create_aux"] = .bool(true) }
+        let result = await MixerDispatcher.handle(command: "set_send_output_verified", params: params,
+            router: ChannelRouter(), cache: StateCache(), verifiedGate: VerifiedOpGate())
+        let body = try #require(sharedJSONObject(sharedToolText(result)))
+        #expect(body["error"] as? String != "invalid_params", "\(body)")
+    }
+
+    @Test("French Send menu titles read on Logic 13.0 fr-FR are recognised")
+    func frenchSendMenuTitles() {
+        #expect(AccessibilityChannel.isSendRemovalTitle("Pas d’envoi"))
+        #expect(AccessibilityChannel.SendMode.fromMenuTitle("Post-balance") == .postPan)
+        #expect(AccessibilityChannel.SendMode.fromMenuTitle("Post-fader") == .postFader)
+        #expect(AccessibilityChannel.SendMode.fromMenuTitle("Pré-fader") == .preFader)
+        #expect(AccessibilityChannel.SendMode.isIndependentPanTitle("Panoramique indépendant"))
+        // The typographic apostrophe is what Logic shows; a typed ASCII one is not the menu title.
+        #expect(!AccessibilityChannel.isSendRemovalTitle("Pas d'envoi"))
+    }
+
+    @Test("fresh Send destinations: Stereo Output and Bus only")
+    func freshSendDestinations() {
+        #expect(MixerDispatcher.isFreshSendDestination(.stereoOutput))
+        #expect(MixerDispatcher.isFreshSendDestination(.bus(3)))
+        #expect(!MixerDispatcher.isFreshSendDestination(.physical(3, 4)))
+        #expect(!MixerDispatcher.isFreshSendDestination(.noOutput))
     }
 
     // Logic Pro 13.0 rebuilds every strip element when it creates an Aux, so the peers are carried by their facts.

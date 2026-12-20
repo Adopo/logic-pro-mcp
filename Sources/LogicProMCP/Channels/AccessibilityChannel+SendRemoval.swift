@@ -230,7 +230,8 @@ extension AccessibilityChannel {
     /// complete singleton after-census supplies its new control/ordinal; none
     /// of the new send's level, bypass or mode is inferred from the empty slot.
     static func finishFreshSendCreation(original: AXMixerStripBinding.Binding,
-        population: [AXUIElement], peerSlots: [[SendSlotObservation]], extras initial: [String: Any],
+        population: [AXUIElement], peerSlots: [[SendSlotObservation]], destination: OutputAssignment = .stereoOutput,
+        createdAux: FreshAuxBaseline? = nil, extras initial: [String: Any],
         runtime: AXLogicProElements.Runtime, timing: OutputAssignmentTiming?) async -> CheckedOutputReading {
         var extras = initial
         func uncertain(_ hint: String) -> CheckedOutputReading {
@@ -246,10 +247,13 @@ extension AccessibilityChannel {
             return uncertain("Fresh creation lost unique original source custody.")
         }
         let renewal = await renewSourceThroughOriginalHeader(pair, original: original, runtime: runtime,
-            selectedHeaderRequired: false, sourceDisposition: surviving == 0 ? .retiredOriginal : .survivingOriginal)
+            selectedHeaderRequired: false, sourceDisposition: surviving == 0 ? .retiredOriginal : .survivingOriginal,
+            addedStrips: createdAux == nil ? 0 : 1)
         extras["ui_effects"] = ["navigation_performed": renewal.effects.navigationPerformed,
             "attempted": renewal.effects.attempted, "changed": renewal.effects.changed,
-            "restoration": renewal.effects.restoration, "reason": renewal.effects.reason as Any? ?? NSNull()]
+            "restoration": createdAux == nil ? renewal.effects.restoration : "not_restored",
+            "reason": createdAux == nil ? (renewal.effects.reason as Any? ?? NSNull())
+                : "association_mixer_viewport_restoration_unverified"]
         guard let source = renewal.source, source.permits(runtime: runtime) else {
             return uncertain("Fresh creation failed exact original-header source renewal or restoration.")
         }
@@ -268,8 +272,20 @@ extension AccessibilityChannel {
                   number.doubleValue == slot.levelRaw else { return nil }
             return (controls[0], slots)
         }
-        let expectedPopulation = population.map { CFEqual($0, original.strip) ? source.pair.strip.strip : $0 }
+        var expectedPopulation = population.map { CFEqual($0, original.strip) ? source.pair.strip.strip : $0 }
+        var addedAux: (index: Int, strip: AXUIElement)?
         func populationAndPeersHeld() -> Bool {
+            if let createdAux {
+                // Exactly one strip Logic created, reading the destination Bus; every other strip repeats its
+                // complete pre-press facts (description, Sends, input), in order.
+                guard let current = removalCensus(original, runtime: runtime),
+                      let added = createdAuxStrip(current: current, baseline: createdAux.facts,
+                        ownerIndex: createdAux.ownerIndex, renewedOwner: source.pair.strip.strip, bus: createdAux.bus,
+                        facts: { stripFacts(of: $0, runtime: runtime.ax) }),
+                      addedAux.map({ CFEqual($0.strip, added.strip) && $0.index == added.index }) ?? true else { return false }
+                addedAux = added
+                return source.permits(runtime: runtime)
+            }
             guard let current = removalCensus(original, runtime: runtime), current.count == expectedPopulation.count,
                   zip(current, expectedPopulation).allSatisfy({ CFEqual($0, $1) }) else { return false }
             for index in current.indices where !CFEqual(current[index], source.pair.strip.strip) {
@@ -290,17 +306,25 @@ extension AccessibilityChannel {
             await getOutputObservation(runtime: runtime, sendOrdinal: control.ordinal, timing: timing,
                 observingSendMode: sendCreationObserver != nil)
         }
-        guard after.assignment == .stereoOutput, let checks = after.sendNonRoutingChecks, !checks.isEmpty,
+        guard after.assignment == destination, let checks = after.sendNonRoutingChecks, !checks.isEmpty,
               populationAndPeersHeld(),
               let (final, finalSlots) = occupied(), control.matches(final), slots == finalSlots,
               source.permits(runtime: runtime) else {
-            return uncertain("Fresh creation lost its independent checked Stereo destination or native protected after-state.")
+            return uncertain("Fresh creation lost its independent checked destination or native protected after-state.")
         }
-        extras["after"] = OutputAssignment.stereoOutput.json; extras["changed"] = true
+        extras["after"] = destination.json; extras["changed"] = true
         extras["send_ordinal_after"] = final.ordinal
         if let slot = finalSlots.first(where: { $0.ordinal == final.ordinal }) {
             extras["level_raw"] = slot.levelRaw; extras["level_description"] = slot.levelDescription
             extras["bypassed"] = slot.bypassed
+        }
+        if let createdAux {
+            guard let aux = addedAux,
+                  busNumber(feeding: AXLogicProElements.inputSlotReading(in: aux.strip, runtime: runtime.ax)) == createdAux.bus else {
+                return uncertain("The strip Logic added does not read the destination Bus as its input.")
+            }
+            extras["created_aux"] = ["strip_index": aux.index, "input": destination.json]
+            expectedPopulation.insert(aux.strip, at: aux.index)
         }
         extras["protected_nonrouting_titles"] = checks; extras["strip_count_after"] = expectedPopulation.count
         extras["source_renewal"] = source.pair.source; extras["reference_reread_required"] = true
@@ -322,7 +346,7 @@ extension AccessibilityChannel {
             }
             observer(proof)
         }
-        return .init(result: .success(HonestContract.encodeStateA(extras: extras)), assignment: .stereoOutput,
+        return .init(result: .success(HonestContract.encodeStateA(extras: extras)), assignment: destination,
             sendNonRoutingChecks: checks)
     }
 
