@@ -787,3 +787,37 @@ func plugin1116ArrangeCensusAllowsSameByteReadings(_ source: String) throws {
     #expect(Array(name.utf8) == Array(observed.utf8))
     #expect(f.builder.setCalls.isEmpty && f.builder.actionCalls.isEmpty)
 }
+
+// MARK: - strip: stereo_out (Logic 13 fr-FR, 2026-12-20)
+
+@Test func outputStripBindsTheUniqueStereoOutByNameAndShape() throws {
+    let f = PluginBindingFixture(stripNames: (0..<9).map { "Track \($0)" } + ["Bass", "Stereo Out", "Master"])
+    let binding = try #require(f.resolve(AXPluginTrackBinding.outputStripTrack))
+    #expect(binding.trackIndex == AXPluginTrackBinding.outputStripTrack)
+    #expect(binding.trackName == "Stereo Out")
+    #expect(CFEqual(binding.strip, f.strips[10]) && CFEqual(binding.header, f.strips[10]))
+    #expect(!binding.ambiguousEditorTitle)
+    #expect(AXPluginTrackBinding.isStable(binding, runtime: f.runtime))
+    #expect(f.builder.setCalls.isEmpty && f.builder.actionCalls.isEmpty)
+}
+
+@Test(arguments: ["two_outputs", "track_named_alike", "strip_with_output_slot"])
+func outputStripRefusesWhatItCannotProve(_ name: String) throws {
+    let stripNames = (0..<9).map { "Track \($0)" } + ["Bass", "Stereo Out"]
+        + (name == "two_outputs" ? ["Stereo Out"] : [])
+    let headerNames = (0..<9).map { "Track \($0)" } + [name == "track_named_alike" ? "Stereo Out" : "Bass"]
+    let f = PluginBindingFixture(headerNames: headerNames, stripNames: stripNames)
+    if name == "strip_with_output_slot" {
+        // An Aux the user named Stereo Out: it carries an output slot, which the real output strip does not.
+        let slot = f.builder.element(30600)
+        f.builder.setAttribute(slot, kAXRoleAttribute as String, kAXButtonRole as String)
+        f.builder.setAttribute(slot, kAXHelpAttribute as String, "Output slot. Click and hold to choose the channel strip output.")
+        f.builder.setAttribute(slot, kAXDescriptionAttribute as String, "Stereo Output")
+        let field = f.builder.element(30410)
+        f.builder.setChildren(f.strips[10], [field, slot])
+    }
+    var refusal: String?
+    #expect(AXPluginTrackBinding.resolve(track: AXPluginTrackBinding.outputStripTrack, mixer: f.mixer,
+        runtime: f.runtime, onRefusal: { refusal = $0 }) == nil, "\(name)")
+    #expect(refusal != nil, "\(name)")
+}
