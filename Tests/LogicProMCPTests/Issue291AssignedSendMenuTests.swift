@@ -1927,3 +1927,69 @@ struct StereoOutPluginTargetTests {
         #expect(AXPluginTrackBinding.outputStripNames.contains("Stereo Out"))
     }
 }
+
+@Suite("strip: stereo_out selector refusals (review 2026-12-20)")
+struct StereoOutSelectorRefusalTests {
+    @Test("strip combined with another selector, on another command, or the raw sentinel is refused",
+          arguments: ["with_track", "with_target_ref", "raw_sentinel", "other_command", "other_value"])
+    func refusals(_ name: String) {
+        var command = "set_param_verified"
+        var params: [String: Value] = ["strip": .string("stereo_out"), "insert": .int(0)]
+        switch name {
+        case "with_track": params["track"] = .int(3)
+        case "with_target_ref": params["target_ref"] = .string("ins_x")
+        case "raw_sentinel": params = ["track": .int(AXPluginTrackBinding.outputStripTrack)]
+        case "other_command": command = "insert_verified"
+        default: params["strip"] = .string("master")
+        }
+        #expect(PluginsDispatcher.outputStripSelectorProblem(command: command, params: params) != nil)
+    }
+
+    @Test("strip alone on the three commands passes")
+    func accepted() {
+        for command in ["get_inventory", "set_param_verified", "set_eq_band_verified"] {
+            #expect(PluginsDispatcher.outputStripSelectorProblem(command: command,
+                params: ["strip": .string("stereo_out"), "insert": .int(1)]) == nil)
+        }
+        #expect(PluginsDispatcher.outputStripSelectorProblem(command: "get_inventory", params: ["track": .int(2)]) == nil)
+    }
+}
+
+@Suite("createdAuxStrip first-Send padding (review 2026-12-20)")
+struct CreatedAuxPaddingTests {
+    private static let empty0 = SendSlotObservation(ordinal: 0, state: .observedEmpty)
+    private static let empty1 = SendSlotObservation(ordinal: 1, state: .observedEmpty)
+
+    @Test("one empty row becoming two passes only with the flag; any other peer change refuses",
+          arguments: ["padding", "padding_without_flag", "occupied_peer", "two_to_three"])
+    func padding(_ name: String) {
+        let b = FakeAXRuntimeBuilder()
+        let owner = b.element(1), peer = b.element(2), aux = b.element(3)
+        let input = AXLogicProElements.InputSlotReading.source("Entrée")
+        var before = [Self.empty0]
+        var after = [Self.empty0, Self.empty1]
+        var flag = true
+        switch name {
+        case "padding_without_flag": flag = false
+        case "occupied_peer":
+            before = [Self.empty0, SendSlotObservation(ordinal: 1, state: .occupiedUnknownDestination)]
+            after = [Self.empty0, Self.empty1]
+        case "two_to_three":
+            before = [Self.empty0, Self.empty1]
+            after = [Self.empty0, Self.empty1, SendSlotObservation(ordinal: 2, state: .observedEmpty)]
+        default: break
+        }
+        let baseline = [
+            AccessibilityChannel.StripFacts(description: "Owner", slots: [Self.empty0], input: input),
+            AccessibilityChannel.StripFacts(description: "Peer", slots: before, input: input),
+        ]
+        let facts: (AXUIElement) -> AccessibilityChannel.StripFacts = { element in
+            if CFEqual(element, peer) { return .init(description: "Peer", slots: after, input: input) }
+            if CFEqual(element, aux) { return .init(description: "Aux 1", slots: [Self.empty0], input: .source("Bus 1")) }
+            return .init(description: "Owner", slots: [Self.empty0], input: input)
+        }
+        let found = AccessibilityChannel.createdAuxStrip(current: [owner, peer, aux], baseline: baseline, ownerIndex: 0,
+            renewedOwner: owner, bus: 1, allowingFirstSendPadding: flag, facts: facts)
+        #expect((found != nil) == (name == "padding"), "\(name)")
+    }
+}

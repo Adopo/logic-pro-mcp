@@ -131,6 +131,9 @@ struct PluginsDispatcher: OperationTraceDispatching {
         ) {
             return conflict
         }
+        if let problem = outputStripSelectorProblem(command: command, params: params) {
+            return toolInvalidParamsResult(problem)
+        }
 
         switch command {
         case "get_host_parameter_manifest":
@@ -643,6 +646,25 @@ struct PluginsDispatcher: OperationTraceDispatching {
     static func outputStripTrack(_ params: [String: Value]) -> Int? {
         guard params["strip"]?.stringValue == "stereo_out" else { return nil }
         return AXPluginTrackBinding.outputStripTrack
+    }
+
+    /// `strip` is a selector of its own: never combined with a track index or a target_ref (one would
+    /// silently win over the other), only on the three commands that take it, and the sentinel track index
+    /// is never accepted from a client as a raw number.
+    static func outputStripSelectorProblem(command: String, params: [String: Value]) -> String? {
+        let raw = ["track", "index", "track_index"].compactMap { intParamOrNil(params, $0) }
+        if raw.contains(AXPluginTrackBinding.outputStripTrack) {
+            return "track \(AXPluginTrackBinding.outputStripTrack) is not a track index; use strip: \"stereo_out\""
+        }
+        guard let strip = params["strip"] else { return nil }
+        guard strip.stringValue == "stereo_out" else { return "strip accepts only \"stereo_out\"" }
+        guard ["get_inventory", "set_param_verified", "set_eq_band_verified"].contains(command) else {
+            return "strip is accepted only by get_inventory, set_param_verified and set_eq_band_verified"
+        }
+        guard raw.isEmpty, params["target_ref"] == nil else {
+            return "strip cannot be combined with track, index, track_index or target_ref"
+        }
+        return nil
     }
 
     private static func verifiedWriteParams(_ params: [String: Value]) -> [String: String] {

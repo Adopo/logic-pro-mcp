@@ -244,7 +244,7 @@ struct MixerDispatcher: OperationTraceDispatching {
             switch strictBoolParam(params, "allow_create_aux") {
             case .missing: createAux = false
             case .value(let value): createAux = value
-            case .invalid: return toolInvalidParamsResult("allow_create_aux, when given, must be a literal boolean; true applies only to replacing an occupied send with {kind:bus}")
+            case .invalid: return toolInvalidParamsResult("allow_create_aux, when given, must be a literal boolean; true applies only to a send written to {kind:bus}")
             }
             if createAux {
                 guard !removing, case .bus? = destination else {
@@ -954,15 +954,15 @@ struct MixerDispatcher: OperationTraceDispatching {
         + "call inspect_session with allow_ui_navigation:true (Tracks mixer view, List Editors closed) and use the "
         + "mixer_strip_ref it returns. Nothing was written."
     static let busCreationHint =
-        "A fresh Send is created to stereo_output, or to a bus that a strip already reads as its input "
-        + "(Logic 13 offers no Output submenu in a Send menu, only Bus). A bus no strip reads needs a receiver first "
-        + "(set_input_bus_verified on a strip), or, from an occupied send, replace_existing:true, "
-        + "expected_current:{kind:stereo_output|bus} and allow_create_aux:true: Logic then creates the Aux strip itself."
+        "A fresh Send is created to stereo_output or to {kind:bus, number:N} (Logic 13 offers no Output submenu in "
+        + "a Send menu, only Bus). A bus no strip reads as its input is refused unless allow_create_aux:true is given, "
+        + "fresh or replacing: Logic then creates the Aux strip itself. With a new Aux, Logic 13 rebuilds every strip "
+        + "and the call ends State B; read it back with inspect_session and get_send_destination_verified."
 
     /// What a fresh sole-empty Send may be created to: the Stereo Output (Logic 12 offers it under the
     /// Send menu's Output submenu), or a Bus (Logic 13 fr-FR, 2026-12-20: the Send menu of an empty
-    /// send has only a Bus submenu). The bus still needs an existing receiver: the channel refuses
-    /// `bus_has_no_receiver` before pressing anything, and Aux creation stays on the occupied path.
+    /// send has only a Bus submenu). Without allow_create_aux the bus check refuses a bus no strip reads
+    /// before anything is pressed; with it, the new Aux is verified as on the occupied path.
     static func isFreshSendDestination(_ assignment: OutputAssignment) -> Bool {
         switch assignment { case .stereoOutput, .bus: true; default: false }
     }

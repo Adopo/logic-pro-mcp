@@ -113,9 +113,10 @@ enum AXPluginTrackBinding {
                        window: window, header: headers[track], mixer: mixer, strip: matching[0].1)
     }
 
-    /// The main output strip, bound by its unique strip name. `header` holds the strip itself (there is no
-    /// Arrange header); `ambiguousEditorTitle` is set when any track or other strip carries the same name, so
-    /// an editor window titled after it can never be taken for this strip's.
+    /// The main output strip, bound by its strip name AND its shape: no input slot, no output slot and no Send
+    /// slot (an Aux or track strip named `Stereo Out` has all three or some of them). `header` holds the strip
+    /// itself (there is no Arrange header). Any other strip or track carrying the same name is a refusal, not a
+    /// flag: an editor window titled after it could then be another strip's.
     static func resolveOutputStrip(
         mixer: AXUIElement, runtime: AXLogicProElements.Runtime, onRefusal: ((String) -> Void)? = nil
     ) -> Binding? {
@@ -137,18 +138,33 @@ enum AXPluginTrackBinding {
             if outputStripNames.contains(stripName) { matching.append((index, strip, stripName)) }
         }
         guard matching.count == 1 else { onRefusal?("output_strip_not_unique"); return nil }
-        let name = matching[0].2
-        var ambiguous = names.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) == name }.count != 1
-        if case .read(let headers) = AXLogicProElements.allTrackHeadersVerifiedRead(in: window, runtime: runtime) {
-            for header in headers {
-                guard case .success(.some(let trackName)) = AXValueExtractors.extractTrackNameResult(
-                    from: header, runtime: runtime.ax) else { ambiguous = true; break }
-                if trackName.trimmingCharacters(in: .whitespacesAndNewlines) == name { ambiguous = true }
+        let (stripIndex, strip, name) = matching[0]
+        guard isOutputStripShape(strip, runtime: runtime.ax) else { onRefusal?("output_strip_shape_unproven"); return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard names.filter({ $0.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed }).count == 1 else {
+            onRefusal?("output_strip_name_shared"); return nil
+        }
+        guard case .read(let headers) = AXLogicProElements.allTrackHeadersVerifiedRead(in: window, runtime: runtime) else {
+            onRefusal?("arrange_headers_unavailable"); return nil
+        }
+        for header in headers {
+            guard case .success(.some(let trackName)) = AXValueExtractors.extractTrackNameResult(
+                from: header, runtime: runtime.ax) else { onRefusal?("arrange_name_unavailable"); return nil }
+            if trackName.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                onRefusal?("output_strip_name_shared"); return nil
             }
-        } else { ambiguous = true }
-        return Binding(trackIndex: outputStripTrack, trackName: name, mixerStripIndex: matching[0].0,
-                       ambiguousEditorTitle: ambiguous, window: window, header: matching[0].1,
-                       mixer: mixer, strip: matching[0].1)
+        }
+        return Binding(trackIndex: outputStripTrack, trackName: name, mixerStripIndex: stripIndex,
+                       ambiguousEditorTitle: false, window: window, header: strip, mixer: mixer, strip: strip)
+    }
+
+    /// Logic 13.0 (fr-FR, 2026-12-20): the Stereo Out strip reads no input slot, no output slot and an empty
+    /// Send census; an Aux reads a Bus input, an output and Send slots; a track strip at least an output.
+    /// Every one of the three reads must positively answer "none"; an unreadable one refuses.
+    static func isOutputStripShape(_ strip: AXUIElement, runtime: AXHelpers.Runtime) -> Bool {
+        AXLogicProElements.inputSlotReading(in: strip, runtime: runtime) == .noSlot
+            && AXLogicProElements.outputSlotReading(in: strip, runtime: runtime) == .noSlot
+            && AXLogicProElements.sendSlotObservations(in: strip, runtime: runtime) == []
     }
 
     /// The acquired Mixer's owning window, not whichever Mixer a global search currently finds.

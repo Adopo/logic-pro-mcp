@@ -2479,9 +2479,9 @@ extension AccessibilityChannel {
                 let auxExpectedAtFootprint = extras["aux_creation_expected"] as? Bool
                 let requiresSingleton = request.modeChange == nil && request.destination == nil
                     || (auxExpectedAtFootprint == true && request.creation == nil)
-                if request.creation != nil, auxExpectedAtFootprint == true {
-                    // A fresh Send to an unused Bus: the sole empty control and the strip's whole Send footprint
-                    // must still be the ones read before the menu opened.
+                if request.creation != nil {
+                    // A fresh Send: the sole empty control and the strip's whole Send footprint must still be the
+                    // ones read before the menu opened.
                     guard sameOriginalSendControl(),
                           AXLogicProElements.sendSlotObservations(in: physical.strip, runtime: runtime.ax) == protectedSends else {
                         return (.staleSnapshot,
