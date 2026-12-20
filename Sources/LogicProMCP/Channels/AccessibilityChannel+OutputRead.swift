@@ -543,8 +543,20 @@ extension AccessibilityChannel {
     /// Nil for any other shape (nothing added, two added, a peer changed, a second candidate), so it never verifies
     /// an Aux that did not appear. Peer element identity is not available here; see `StripFacts`.
     static func createdAuxStrip(current: [AXUIElement], baseline: [StripFacts], ownerIndex: Int,
-        renewedOwner: AXUIElement, bus: Int, facts: (AXUIElement) -> StripFacts)
+        renewedOwner: AXUIElement, bus: Int, allowingFirstSendPadding: Bool = false, facts: (AXUIElement) -> StripFacts)
         -> (index: Int, strip: AXUIElement)? {
+        // Logic 13 (fr-FR, 2026-12-20): the first Send created in a project adds one empty Send row to every
+        // strip, so a peer that showed one empty row shows two. Only that exact shape is accepted, and only when
+        // the caller is creating a project's first Send; any other change to a peer still refuses.
+        func peerHeld(_ read: StripFacts, _ before: StripFacts) -> Bool {
+            if read == before { return true }
+            guard allowingFirstSendPadding, read.description == before.description, read.input == before.input,
+                  read.clusters == before.clusters,
+                  before.slots == [.init(ordinal: 0, state: .observedEmpty)],
+                  read.slots == [.init(ordinal: 0, state: .observedEmpty), .init(ordinal: 1, state: .observedEmpty)]
+            else { return false }
+            return true
+        }
         guard current.count == baseline.count + 1, baseline.indices.contains(ownerIndex),
               baseline.indices.allSatisfy({ $0 == ownerIndex || baseline[$0].isComplete }),
               current.filter({ CFEqual($0, renewedOwner) }).count == 1 else { return nil }
@@ -556,7 +568,7 @@ extension AccessibilityChannel {
             let peersHeld = rest.indices.allSatisfy { index in
                 guard index != ownerIndex else { return true }
                 let read = facts(rest[index])
-                return read.isComplete && read == baseline[index]
+                return read.isComplete && peerHeld(read, baseline[index])
             }
             guard peersHeld, busNumber(feeding: facts(current[added]).input) == bus else { continue }
             matches.append(added)
@@ -567,10 +579,12 @@ extension AccessibilityChannel {
 
     /// The pre-press peer facts a fresh Send to an unused Bus is verified against: Logic adds one Aux
     /// strip reading that Bus, and every other strip must repeat these facts in order.
-    struct FreshAuxBaseline: Sendable {
+    struct FreshAuxBaseline: @unchecked Sendable {
         let facts: [StripFacts]
         let ownerIndex: Int
         let bus: Int
+        /// The Mixer layout read before the popup: the post-press layout must match it around the new strip.
+        let geometry: HeldSelectionAssociation.MixerViewportGeometry
     }
 
     /// Invocation-local immutable AX handles. Sendability grants no action
@@ -1261,7 +1275,7 @@ extension AccessibilityChannel {
             }
         }
         let sendMixerGeometry: HeldSelectionAssociation.MixerViewportGeometry?
-        if sendReplacement?.destination != nil, assigned != nil,
+        if sendReplacement?.destination != nil, assigned != nil || sendReplacement?.creation != nil,
            let pair = AXMixerStripBinding.outputAssociation, pair.strip.matches(physical),
            let proof = HeldSelectionAssociation(window: physical.window, logic: runtime,
                 expectedProject: nil, requiresProjectReference: false, allowsSelectedChildRailEntry: true),
@@ -2242,6 +2256,10 @@ extension AccessibilityChannel {
                             + "source was retired); nothing was selected."
                     }
                 }
+                if lastStep, extras["aux_creation_expected"] as? Bool == true, request.creation != nil,
+                   sendMixerGeometry == nil {
+                    return "The Mixer layout before the press was not captured, so the new Aux's effect on it could not be verified; nothing was selected."
+                }
                 if lastStep, extras["aux_creation_expected"] as? Bool == true, request.creation == nil {
                     // Post-press renewal needs the singleton source footprint and the pre-press layout.
                     // (A fresh creation carries its own sole-empty footprint and peer census instead.)
@@ -2595,7 +2613,10 @@ extension AccessibilityChannel {
                           population.firstIndex(where: { CFEqual($0, physical.strip) }) == ownerIndex else {
                         return uncertain("Fresh creation expected a new Aux but has no complete pre-press peer baseline.")
                     }
-                    auxBaseline = .init(facts: facts, ownerIndex: ownerIndex, bus: bus)
+                    guard let sendMixerGeometry else {
+                        return uncertain("Fresh creation expected a new Aux but has no pre-press Mixer layout.")
+                    }
+                    auxBaseline = .init(facts: facts, ownerIndex: ownerIndex, bus: bus, geometry: sendMixerGeometry)
                 }
                 return await finishFreshSendCreation(original: physical, population: population, peerSlots: creation.peerSlots,
                     destination: destination, createdAux: auxBaseline, extras: extras, runtime: runtime, timing: timing)

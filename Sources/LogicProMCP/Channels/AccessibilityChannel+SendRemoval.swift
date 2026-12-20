@@ -248,12 +248,16 @@ extension AccessibilityChannel {
         }
         let renewal = await renewSourceThroughOriginalHeader(pair, original: original, runtime: runtime,
             selectedHeaderRequired: false, sourceDisposition: surviving == 0 ? .retiredOriginal : .survivingOriginal,
-            addedStrips: createdAux == nil ? 0 : 1)
-        extras["ui_effects"] = ["navigation_performed": renewal.effects.navigationPerformed,
+            restoringMixerGeometry: createdAux?.geometry, addedStrips: createdAux == nil ? 0 : 1)
+        var uiEffects: [String: Any] = ["navigation_performed": renewal.effects.navigationPerformed,
             "attempted": renewal.effects.attempted, "changed": renewal.effects.changed,
-            "restoration": createdAux == nil ? renewal.effects.restoration : "not_restored",
-            "reason": createdAux == nil ? (renewal.effects.reason as Any? ?? NSNull())
-                : "association_mixer_viewport_restoration_unverified"]
+            "restoration": renewal.effects.restoration, "reason": renewal.effects.reason as Any? ?? NSNull()]
+        if createdAux != nil, renewal.effects.restoration == "restored" {
+            // Restored only once the layout around the verified new strip matches the pre-press one (below).
+            uiEffects["restoration"] = "not_restored"
+            uiEffects["reason"] = "association_mixer_viewport_restoration_unverified"
+        }
+        extras["ui_effects"] = uiEffects
         guard let source = renewal.source, source.permits(runtime: runtime) else {
             return uncertain("Fresh creation failed exact original-header source renewal or restoration.")
         }
@@ -281,6 +285,8 @@ extension AccessibilityChannel {
                 guard let current = removalCensus(original, runtime: runtime),
                       let added = createdAuxStrip(current: current, baseline: createdAux.facts,
                         ownerIndex: createdAux.ownerIndex, renewedOwner: source.pair.strip.strip, bus: createdAux.bus,
+                        allowingFirstSendPadding: peerSlots.allSatisfy({ slots in
+                            !slots.contains(where: { $0.state != .observedEmpty }) }),
                         facts: { stripFacts(of: $0, runtime: runtime.ax) }),
                       addedAux.map({ CFEqual($0.strip, added.strip) && $0.index == added.index }) ?? true else { return false }
                 addedAux = added
@@ -323,6 +329,14 @@ extension AccessibilityChannel {
                   busNumber(feeding: AXLogicProElements.inputSlotReading(in: aux.strip, runtime: runtime.ax)) == createdAux.bus else {
                 return uncertain("The strip Logic added does not read the destination Bus as its input.")
             }
+            guard let layout = source.observation.observedMixerViewportGeometry(),
+                  layout.hasSameScrollPosition(as: createdAux.geometry, insertedAt: aux.index) else {
+                return uncertain("The Mixer's layout after the new Aux does not match the one read before the press "
+                    + "around the verified insertion; the viewport is not verified as restored.")
+            }
+            uiEffects["restoration"] = renewal.effects.restoration
+            uiEffects["reason"] = renewal.effects.reason as Any? ?? NSNull()
+            extras["ui_effects"] = uiEffects
             extras["created_aux"] = ["strip_index": aux.index, "input": destination.json]
             expectedPopulation.insert(aux.strip, at: aux.index)
         }
