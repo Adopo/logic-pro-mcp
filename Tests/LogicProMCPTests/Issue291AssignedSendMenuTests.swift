@@ -918,6 +918,14 @@ struct Issue291AssignedSendMenuTests {
         #expect(!AccessibilityChannel.isSendRemovalTitle("Pas d'envoi"))
     }
 
+    @Test("a French Send level display normalizes to the same semantic token")
+    func frenchSendLevelDisplay() {
+        #expect(AccessibilityChannel.sendLevelToken("-6,0") == "-6")
+        #expect(AccessibilityChannel.sendLevelToken("-95,0") == "-95")
+        #expect(AccessibilityChannel.sendLevelToken("-6,5") == nil)
+        #expect(AccessibilityChannel.sendLevelToken("-6.0") == "-6")
+    }
+
     @Test("fresh Send destinations: Stereo Output and Bus only")
     func freshSendDestinations() {
         #expect(MixerDispatcher.isFreshSendDestination(.stereoOutput))

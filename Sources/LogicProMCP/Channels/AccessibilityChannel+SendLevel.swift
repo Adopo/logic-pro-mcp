@@ -4,10 +4,12 @@ import Foundation
 extension AccessibilityChannel {
     /// These semantic editor values, not a raw-slider conversion or a universal
     /// dB range, have been exercised on the occupied native Send editor.
+    /// The comma forms are the display of a French Logic 13.0 (fr-FR, 2026-12-20: a Send written to -6 dB
+    /// reads back `-6,0`); they normalize to the same token, never to another value.
     static func sendLevelToken(_ text: String) -> String? {
         switch text {
-        case "-95", "-95.0": "-95"
-        case "-6", "-6.0": "-6"
+        case "-95", "-95.0", "-95,0": "-95"
+        case "-6", "-6.0", "-6,0": "-6"
         case "-∞": "-∞"
         default: nil
         }
