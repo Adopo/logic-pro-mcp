@@ -3532,7 +3532,12 @@ extension AccessibilityChannel {
         // Step 6 — track verified select. Drive the AX-native selection ladder,
         // then confirm the target header reads back as selected (a write that the
         // AX API accepted vacuously must not be trusted — v3.0.9 lesson).
-        if !access.isRead {
+        if !access.isRead, track == AXPluginTrackBinding.outputStripTrack {
+            // The main output strip has no Arrange track to select; its insert is reached on the strip itself.
+            guard AXPluginTrackBinding.isStable(target, runtime: runtime) else {
+                return .error(incompleteInventoryStateC(operation, identity, "the acquired output strip changed before the write"))
+            }
+        } else if !access.isRead {
         guard AXLogicProElements.selectTrackViaAX(at: track, runtime: runtime, heldHeader: target.header,
                 permittingWrite: pluginOperationIsCurrent) else {
             return .error(trackSelectionFailedStateC(operation, identity, "AX track selection write failed for track \(track)"))

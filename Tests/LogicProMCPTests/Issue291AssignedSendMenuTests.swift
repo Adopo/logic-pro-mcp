@@ -1897,3 +1897,14 @@ struct Issue291AssignedSendMenuTests {
         #expect(f.mutations.isEmpty)
     }
 }
+
+@Suite("Stereo Out as a plug-in target (Logic 13 fr-FR, 2026-12-20)")
+struct StereoOutPluginTargetTests {
+    @Test("strip: stereo_out maps to the output-strip track, and nothing else does")
+    func outputStripParam() {
+        #expect(PluginsDispatcher.outputStripTrack(["strip": .string("stereo_out")]) == AXPluginTrackBinding.outputStripTrack)
+        #expect(PluginsDispatcher.outputStripTrack(["strip": .string("Stereo Out")]) == nil)
+        #expect(PluginsDispatcher.outputStripTrack(["track": .int(0)]) == nil)
+        #expect(AXPluginTrackBinding.outputStripNames.contains("Stereo Out"))
+    }
+}

@@ -341,6 +341,7 @@ struct PluginsDispatcher: OperationTraceDispatching {
             if let track = intParamOrNil(params, "track", "track_index", "index") {
                 inventoryParams["track"] = String(track)
             }
+            if let track = outputStripTrack(params) { inventoryParams["track"] = String(track) }
             if params["reveal_mixer"] != nil {
                 guard case .value(let reveal) = strictBoolParam(params,"reveal_mixer") else {
                     return toolInvalidParamsResult("reveal_mixer must be a Boolean")
@@ -645,9 +646,18 @@ struct PluginsDispatcher: OperationTraceDispatching {
     /// Coerce the MCP `set_param_verified` arguments to the string params the
     /// channel layer parses. Missing keys are omitted so the channel's R6 step-1
     /// schema validation reports them precisely.
+    /// `strip: "stereo_out"` addresses the project's main output strip, which has no Arrange track: it maps to
+    /// `AXPluginTrackBinding.outputStripTrack`, bound by the strip's own name. Any other `strip` value is ignored
+    /// here and left to the usual track validation.
+    static func outputStripTrack(_ params: [String: Value]) -> Int? {
+        guard params["strip"]?.stringValue == "stereo_out" else { return nil }
+        return AXPluginTrackBinding.outputStripTrack
+    }
+
     private static func verifiedWriteParams(_ params: [String: Value]) -> [String: String] {
         var out: [String: String] = [:]
         if let track = intParamOrNil(params, "track") { out["track"] = String(track) }
+        if let track = outputStripTrack(params) { out["track"] = String(track) }
         if let insert = intParamOrNil(params, "insert") { out["insert"] = String(insert) }
         if let plugin = nonEmptyString(params, "plugin", "plugin_id", "plugin_name") { out["plugin"] = plugin }
         if let param = nonEmptyString(params, "param") { out["param"] = param }
@@ -662,6 +672,7 @@ struct PluginsDispatcher: OperationTraceDispatching {
     private static func eqBandVerifiedParams(_ params: [String: Value]) -> [String: String] {
         var out: [String: String] = [:]
         if let track = intParamOrNil(params, "track") { out["track"] = String(track) }
+        if let track = outputStripTrack(params) { out["track"] = String(track) }
         if let insert = intParamOrNil(params, "insert") { out["insert"] = String(insert) }
         if let band = nonEmptyString(params, "band") { out["band"] = band }
         if let parameter = nonEmptyString(params, "parameter") { out["parameter"] = parameter }
