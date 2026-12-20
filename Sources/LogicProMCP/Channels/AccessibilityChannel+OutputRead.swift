@@ -579,6 +579,15 @@ extension AccessibilityChannel {
 
     /// The pre-press peer facts a fresh Send to an unused Bus is verified against: Logic adds one Aux
     /// strip reading that Bus, and every other strip must repeat these facts in order.
+    /// The baseline a fresh Send's new Aux is verified against, or nil when any part is missing.
+    static func freshAuxBaseline(destination: OutputAssignment, facts: [StripFacts]?, ownerIndex: Int?,
+        population: [AXUIElement], owner: AXUIElement,
+        geometry: HeldSelectionAssociation.MixerViewportGeometry?) -> FreshAuxBaseline? {
+        guard case .bus(let bus) = destination, let facts, let ownerIndex, facts.count == population.count,
+              population.firstIndex(where: { CFEqual($0, owner) }) == ownerIndex, let geometry else { return nil }
+        return .init(facts: facts, ownerIndex: ownerIndex, bus: bus, geometry: geometry)
+    }
+
     struct FreshAuxBaseline: @unchecked Sendable {
         let facts: [StripFacts]
         let ownerIndex: Int
@@ -2606,20 +2615,13 @@ extension AccessibilityChannel {
                       MixerDispatcher.isFreshSendDestination(destination) else {
                     return uncertain("Fresh creation lost its original empty control or owned popup absence.")
                 }
-                var auxBaseline: FreshAuxBaseline?
-                if extras["aux_creation_expected"] as? Bool == true {
-                    guard case .bus(let bus) = destination, let facts = auxEvidence.facts,
-                          let ownerIndex = auxEvidence.ownerIndex, facts.count == population.count,
-                          population.firstIndex(where: { CFEqual($0, physical.strip) }) == ownerIndex else {
-                        return uncertain("Fresh creation expected a new Aux but has no complete pre-press peer baseline.")
-                    }
-                    guard let sendMixerGeometry else {
-                        return uncertain("Fresh creation expected a new Aux but has no pre-press Mixer layout.")
-                    }
-                    auxBaseline = .init(facts: facts, ownerIndex: ownerIndex, bus: bus, geometry: sendMixerGeometry)
-                }
+                // No new locals in this frame: it is at the size where more makes the saga fixtures crash.
                 return await finishFreshSendCreation(original: physical, population: population, peerSlots: creation.peerSlots,
-                    destination: destination, createdAux: auxBaseline, extras: extras, runtime: runtime, timing: timing)
+                    destination: destination, auxExpected: extras["aux_creation_expected"] as? Bool == true,
+                    createdAux: Self.freshAuxBaseline(destination: destination, facts: auxEvidence.facts,
+                        ownerIndex: auxEvidence.ownerIndex, population: population, owner: physical.strip,
+                        geometry: sendMixerGeometry),
+                    extras: extras, runtime: runtime, timing: timing)
             }
             if request.destination == nil {
                 guard axPopupAbsent, cgPopupAbsent, let assigned, let singleton, let expected = request.expected,

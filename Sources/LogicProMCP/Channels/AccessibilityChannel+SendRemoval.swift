@@ -231,12 +231,15 @@ extension AccessibilityChannel {
     /// of the new send's level, bypass or mode is inferred from the empty slot.
     static func finishFreshSendCreation(original: AXMixerStripBinding.Binding,
         population: [AXUIElement], peerSlots: [[SendSlotObservation]], destination: OutputAssignment = .stereoOutput,
-        createdAux: FreshAuxBaseline? = nil, extras initial: [String: Any],
+        auxExpected: Bool = false, createdAux: FreshAuxBaseline? = nil, extras initial: [String: Any],
         runtime: AXLogicProElements.Runtime, timing: OutputAssignmentTiming?) async -> CheckedOutputReading {
         var extras = initial
         func uncertain(_ hint: String) -> CheckedOutputReading {
             extras["hint"] = hint
             return .init(result: .success(HonestContract.encodeStateB(reason: .readbackUnavailable, extras: extras)), assignment: nil)
+        }
+        guard auxExpected == (createdAux != nil) else {
+            return uncertain("Fresh creation expected a new Aux but has no complete pre-press peer baseline or Mixer layout.")
         }
         guard let pair = AXMixerStripBinding.outputAssociation, pair.strip.matches(original),
               let census = removalCensus(original, runtime: runtime), peerSlots.count == population.count else {
