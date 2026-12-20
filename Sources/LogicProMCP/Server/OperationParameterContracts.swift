@@ -145,7 +145,10 @@ extension OperationRegistry {
         "the project reference is compared with the open project; a mismatch answers its own refusal")
     /// `strip: "stereo_out"` addresses the main output strip, which has no Arrange track
     /// (`PluginsDispatcher.outputStripTrack`); any other value is ignored and the track rules apply.
-    private static let stereoOutStrip = ParamRule.enforced(.string, .string("stereo_out"), allowed: ["stereo_out"])
+    /// Validated by `PluginsDispatcher.outputStripSelectorProblem`, which also refuses it beside a track or a
+    /// target_ref, so it is not an enforced rule a census could combine with the other samples.
+    private static let stereoOutStrip = ParamRule.unconstrained(
+        "only \"stereo_out\"; refused beside track, index, track_index or target_ref", sample: .string("stereo_out"))
     private static func index(_ sample: Int = 0) -> ParamRule { .enforced(.integer, .int(sample)) }
     private static let port = ParamRule.enforced(.string, .string("midi"), allowed: MIDIDispatcher.validPorts.sorted())
     private static let channel = ParamRule.enforced(.integer, .int(1))
