@@ -883,13 +883,15 @@ enum TempoMapAX {
         return segments[3]
     }
 
-    private static func tempoSegments(_ group: AXUIElement, runtime: AXHelpers.Runtime) -> [AXUIElement]? {
+    static func tempoSegments(_ group: AXUIElement, runtime: AXHelpers.Runtime) -> [AXUIElement]? {
         guard case .success(let children) = AXHelpers.childrenResult(group, runtime: runtime) else { return nil }
         // One to three whole digits and four decimals.
         guard (5...7).contains(children.count) else { return nil }
         for (index, child) in children.enumerated() {
+            // French Logic 13.0 puts a nonbreaking space before the number (measured 2026-12-26, macOS 27.0).
             guard AXHelpers.getRole(child, runtime: runtime) == kAXSliderRole as String,
-                  AXHelpers.getDescription(child, runtime: runtime) == "Segment \(index)" else { return nil }
+                  AXHelpers.getDescription(child, runtime: runtime)?
+                      .replacingOccurrences(of: "\u{00A0}", with: " ") == "Segment \(index)" else { return nil }
         }
         return children
     }

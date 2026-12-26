@@ -144,7 +144,7 @@ extension OperationRegistry {
     private static let projectRef = ParamRule.unconstrained(
         "the project reference is compared with the open project; a mismatch answers its own refusal")
     /// `strip: "stereo_out"` addresses the main output strip, which has no Arrange track
-    /// (`PluginsDispatcher.outputStripTrack`); any other value is ignored and the track rules apply.
+    /// (`PluginsDispatcher.outputStripTrack`); any other value is refused.
     /// Validated by `PluginsDispatcher.outputStripSelectorProblem`, which also refuses it beside a track or a
     /// target_ref, so it is not an enforced rule a census could combine with the other samples.
     private static let stereoOutStrip = ParamRule.unconstrained(

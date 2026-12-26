@@ -801,8 +801,9 @@ func plugin1116ArrangeCensusAllowsSameByteReadings(_ source: String) throws {
     #expect(f.builder.setCalls.isEmpty && f.builder.actionCalls.isEmpty)
 }
 
-@Test(arguments: ["two_outputs", "track_named_alike", "strip_with_output_slot"])
-func outputStripRefusesWhatItCannotProve(_ name: String) throws {
+@Test(arguments: [("two_outputs", "output_strip_not_unique"), ("track_named_alike", "output_strip_name_shared"),
+                  ("strip_with_output_slot", "output_strip_shape_unproven")])
+func outputStripRefusesWhatItCannotProve(_ name: String, _ reason: String) throws {
     let stripNames = (0..<9).map { "Track \($0)" } + ["Bass", "Stereo Out"]
         + (name == "two_outputs" ? ["Stereo Out"] : [])
     let headerNames = (0..<9).map { "Track \($0)" } + [name == "track_named_alike" ? "Stereo Out" : "Bass"]
@@ -819,5 +820,5 @@ func outputStripRefusesWhatItCannotProve(_ name: String) throws {
     var refusal: String?
     #expect(AXPluginTrackBinding.resolve(track: AXPluginTrackBinding.outputStripTrack, mixer: f.mixer,
         runtime: f.runtime, onRefusal: { refusal = $0 }) == nil, "\(name)")
-    #expect(refusal != nil, "\(name)")
+    #expect(refusal == reason, "\(name)")
 }

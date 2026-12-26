@@ -32,6 +32,25 @@ struct TempoMapAXTests {
         #expect(snapshot.events.map(\.tempo) == [expected])
     }
 
+    @Test("set_tempo finds the decimals when the segment labels hold a nonbreaking space", arguments: [" ", "\u{00A0}"])
+    func segmentLabelsMayHoldANonbreakingSpace(space: String) throws {
+        let b = FakeAXRuntimeBuilder()
+        let group = b.element(95_000)
+        let digits = (0..<7).map { index in
+            let digit = b.element(95_001 + index)
+            b.setRole(digit, kAXSliderRole as String)
+            b.setAttribute(digit, kAXDescriptionAttribute as String, "Segment\(space)\(index)")
+            return digit
+        }
+        b.setChildren(group, digits)
+
+        let found = try #require(TempoMapAX.tempoSegments(group, runtime: b.makeAXRuntime()))
+
+        #expect(found.count == 7)
+        b.setAttribute(digits[2], kAXDescriptionAttribute as String, "Segment\(space)9")
+        #expect(TempoMapAX.tempoSegments(group, runtime: b.makeAXRuntime()) == nil)
+    }
+
     @Test("a tempo with two separators is still refused", arguments: ["1.120,0000", "1,120.0000", "120,,0", "120,0,0"])
     func groupedTempoIsRefused(shown: String) {
         let fixture = TempoListFixture(tempo: 120)

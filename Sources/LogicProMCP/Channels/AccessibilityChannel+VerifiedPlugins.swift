@@ -2768,6 +2768,21 @@ extension AccessibilityChannel {
         runtime: AXLogicProElements.Runtime
     ) -> ChannelResult? {
         guard let expectedTrackName else { return nil }
+        // An insert reference of the main output strip carries no Arrange track: it is good for reads. Writes
+        // address that strip by `strip: "stereo_out"`, which proves it afresh by name and shape.
+        if track == AXPluginTrackBinding.outputStripTrack {
+            return .error(HonestContract.encodeV2StateC(
+                error: .invalidParams,
+                extras: [
+                    "operation": operation,
+                    "target_identity": identity,
+                    "what_was_attempted": "write through an insert reference of the main output strip",
+                    "what_was_observed": "that strip has no Arrange track; pass strip: \"stereo_out\" with insert instead of target_ref",
+                    "safe_to_retry": true,
+                    "write_attempted": false,
+                ]
+            ))
+        }
         let expected = expectedTrackName
         guard let scannedNames = AXLogicProElements.trackNames(runtime: runtime) else {
             return .error(HonestContract.encodeV2StateC(
@@ -5449,6 +5464,7 @@ extension AccessibilityChannel {
             "param": paramAlias,
             "controls_view_row_label": rowLabel,
             "requested_normalized": requested,
+            "raw_unit": "raw_ax_value",
         ]
         func refusal(_ error: HonestContract.FailureError, attempted: String, observed: String,
                      writeAttempted: Bool = false) -> ChannelResult {

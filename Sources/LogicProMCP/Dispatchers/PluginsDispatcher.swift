@@ -650,8 +650,8 @@ struct PluginsDispatcher: OperationTraceDispatching {
     /// channel layer parses. Missing keys are omitted so the channel's R6 step-1
     /// schema validation reports them precisely.
     /// `strip: "stereo_out"` addresses the project's main output strip, which has no Arrange track: it maps to
-    /// `AXPluginTrackBinding.outputStripTrack`, bound by the strip's own name. Any other `strip` value is ignored
-    /// here and left to the usual track validation.
+    /// `AXPluginTrackBinding.outputStripTrack`, bound by the strip's own name. Any other `strip` value is refused
+    /// by `outputStripSelectorProblem`.
     static func outputStripTrack(_ params: [String: Value]) -> Int? {
         guard params["strip"]?.stringValue == "stereo_out" else { return nil }
         return AXPluginTrackBinding.outputStripTrack

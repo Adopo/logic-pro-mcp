@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 - `logic_audio analyze_file` measures loudness: a new `loudness` object gives integrated LUFS, loudness range and true peak per ITU-R BS.1770-4 / EBU R128. `true_peak_dbfs`, absent until now, repeats the true peak. `loudness_estimate_lufs` is unchanged and is still the RMS level (#1939). Does not drive Logic.
+- `set_tempo` works in French, where the Tempo List shows `120,0000` and puts a nonbreaking space in its segment labels. Every call was refused.
+- `set_param_verified` writes seven sliders of ChromaVerb and seven of Tape Delay, in whole slider steps.
+- `strip: "stereo_out"` lists the plug-ins of the main output strip and sets their verified parameters and EQ bands.
 
 ---
 
