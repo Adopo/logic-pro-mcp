@@ -616,7 +616,10 @@ enum TempoMapAX {
                 in: cells[1], row: rowIndex, cellIndex: 1, runtime: runtime
             )
             let tempoDescription = try description(of: tempoGroup, row: rowIndex, cell: 1, runtime: runtime)
-            guard let tempo = Double(tempoDescription.trimmingCharacters(in: .whitespacesAndNewlines)),
+            // French Logic 13.0 writes `120,0000` (measured 2026-12-26, macOS 27.0). The list groups no digits,
+            // so a comma is the decimal separator; a second separator still fails the parse.
+            guard let tempo = Double(tempoDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                      .replacingOccurrences(of: ",", with: ".")),
                   tempo.isFinite,
                   TransportDispatcher.supportedTempoRange.contains(tempo) else {
                 throw ReadRefusal.invalidTempo(row: rowIndex, description: tempoDescription)
