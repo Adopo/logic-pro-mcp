@@ -37,6 +37,8 @@ final class ExportPanelLogicModel: @unchecked Sendable {
     private var currentSheet = ID.sheet
     private(set) var sheetCancels = 0
     var folderSheetArrivesAt: String?
+    /// So many times Return empties the path and leaves the folder sheet open. `path` is what it then reads.
+    var returnLeavesSheet = 0, pathAfterReturn = ""
     var offersDepths = ["16비트", "24비트", "32비트 부동소수"]
     var ignoresDepth = false
     var renderWritesNothing = false
@@ -114,6 +116,10 @@ final class ExportPanelLogicModel: @unchecked Sendable {
         switch key {
         case .goToFolder: if folderSheetOpens { sheet = "" }
         case .confirm:
+            if returnLeavesSheet > 0 {
+                (returnLeavesSheet, sheet) = (returnLeavesSheet - 1, pathAfterReturn)
+                return true
+            }
             if let sheet { rememberedFolder = folderSheetArrivesAt ?? (sheet as NSString).standardizingPath }
             (sheet, confirmOnAt) = (nil, clock + confirmPause)
         }
@@ -222,7 +228,7 @@ final class ExportPanelLogicModel: @unchecked Sendable {
             return e(sheet != nil && !focusStaysAway ? ID.path : ID.name)
         case kAXDocumentAttribute as String where projects.indices.contains(project):
             return URL(fileURLWithPath: projects[project], isDirectory: true).absoluteString
-        case kAXCancelButtonAttribute as String where id == ID.sheet && (changeEditorOnBlur || pathOnDeactivation != nil): return e(ID.cancelSheet)
+        case kAXCancelButtonAttribute as String where id == ID.sheet: return e(ID.cancelSheet)
         case kAXCloseButtonAttribute as String where projects.indices.contains(project): return e(ID.close + project)
         case kAXEditedAttribute as String: return unsaved
         case kAXEnabledAttribute as String where id == ID.openItem: return open == .none

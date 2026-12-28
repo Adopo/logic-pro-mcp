@@ -109,6 +109,31 @@ struct ExportByPanelTests {
         #expect(model.keys.isEmpty && model.presses == 0)
     }
 
+    @Test("a folder sheet that Return leaves open is closed with its button and opened once more, and the folder is still proved", arguments: [1, 2])
+    func stayingFolderSheet(times: Int) throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        model.returnLeavesSheet = times
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(model.keys == [.confirm, .confirm] && model.sheetCancels == times)
+        #expect(!model.panelIsOpen())
+        if times == 1 {
+            #expect(outcome.state == .verified)
+        } else {
+            #expect(outcome.stage == "folder_not_proved" && model.presses == 0)
+        }
+    }
+
+    @Test("a folder sheet that stays with another path is not this run's to close")
+    func stayingFolderSheetWithAnotherPath() throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        (model.returnLeavesSheet, model.pathAfterReturn) = (1, "/another/folder/")
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(outcome.stage == "folder_sheet_stays")
+        #expect(model.keys == [.confirm] && model.sheetCancels == 0 && model.presses == 0 && model.panelIsOpen())
+    }
+
     @Test("a project behind another one is bounced to the given folder and name, with the settings read from the window")
     func bouncesTheNamedProject() throws {
         let place = try Place(), model = place.logic()

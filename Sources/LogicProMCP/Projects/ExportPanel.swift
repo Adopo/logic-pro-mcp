@@ -21,7 +21,7 @@ struct ExportPanel: @unchecked Sendable {
     /// How to tell the windows this run opened from the user's: one rule per press that opens a window.
     private final class Opened {
         var rules: [(AXUIElement) -> Bool] = []
-        var folder: (panel: AXUIElement, sheet: AXUIElement, field: AXUIElement, path: String, verifiedBeforeReset: Bool)?
+        var folder: (panel: AXUIElement, sheet: AXUIElement, field: AXUIElement, path: String, verifiedBeforeReset: Bool, returned: Bool)?
     }
     private let opened = Opened()
 
@@ -189,7 +189,35 @@ struct ExportPanel: @unchecked Sendable {
 
     /// Takes the panel to `folder` through its own Go to Folder sheet. No attribute of the panel sets the
     /// folder, and a path written into the name field becomes the file's name.
+    ///
+    /// Return can leave the sheet open with an empty path (Logic 13.0, 2026-12-28, 6 of 6 in one Logic session, none
+    /// after a relaunch). Return on an empty path does nothing, but a second Return could land on the panel's own
+    /// button if the sheet closed late. So the sheet is closed with its button and opened again, once. After that
+    /// the panel can still be in the folder already: `press` proves it by its full path or refuses.
     func go(to folder: String, in panel: AXUIElement) throws {
+        for _ in 0..<2 {
+            if try enter(folder, in: panel) { return }
+            guard closeReturnedSheet(in: panel) else {
+                throw Refusal(stage: "folder_sheet_stays", hint: "The Go to Folder sheet did not close.")
+            }
+            Log.warn("the Go to Folder sheet stayed open after Return and was closed", subsystem: "export")
+        }
+    }
+
+    /// Closes the sheet that stayed after this run's Return, while it still holds this run's path or none.
+    private func closeReturnedSheet(in panel: AXUIElement) -> Bool {
+        guard let folder = opened.folder, folder.returned, CFEqual(panel, folder.panel),
+              let sheets = sheets(in: panel) else { return false }
+        if sheets.isEmpty { return true }
+        guard sheets.count == 1, CFEqual(sheets[0], folder.sheet), let field = folderField(in: panel),
+              CFEqual(field, folder.field), let value = text(field), value.isEmpty || value == folder.path,
+              let button = closeButton(of: sheets[0]) else { return false }
+        AXHelpers.performAction(button, kAXPressAction as String, runtime: runtime.ax)
+        return wait(2) { self.sheets(in: panel)?.isEmpty == true }
+    }
+
+    /// One pass through the sheet. False when it is still open after Return.
+    private func enter(_ folder: String, in panel: AXUIElement) throws -> Bool {
         try requireAlone(panel)
         guard sheets(in: panel)?.isEmpty == true else {
             throw Refusal(stage: "dialog_beside", hint: "A sheet was already open on the panel.")
@@ -222,7 +250,7 @@ struct ExportPanel: @unchecked Sendable {
         guard requested else {
             throw Refusal(stage: "folder_sheet_unconfirmed", hint: "Could not confirm opening the folder sheet.")
         }
-        opened.folder = (panel, sheets[0], field, wanted, false)
+        opened.folder = (panel, sheets[0], field, wanted, false, false)
         AXHelpers.setAttribute(field, kAXFocusedAttribute as String, kCFBooleanTrue, runtime: runtime.ax)
         AXHelpers.setAttribute(field, kAXValueAttribute as String, wanted as CFString, runtime: runtime.ax)
         guard wait(2, { text(field) == wanted }) else {
@@ -242,9 +270,8 @@ struct ExportPanel: @unchecked Sendable {
               logicInFront(), PanelKey.hasFocus(current, runtime: runtime), key(.confirm, name) else {
             throw Refusal(stage: "folder_key_withheld", hint: "Return was not sent: the Go to Folder sheet did not have the focus.")
         }
-        guard wait(4, { folderField(in: panel) == nil }) else {
-            throw Refusal(stage: "folder_sheet_stays", hint: "The Go to Folder sheet did not close.")
-        }
+        opened.folder?.returned = true
+        return wait(4) { folderField(in: panel) == nil }
     }
 
     func setName(_ name: String, in panel: AXUIElement) throws {
@@ -383,7 +410,7 @@ struct ExportPanel: @unchecked Sendable {
                             else { return false }
                             return text(editor) == ""
                         }
-                        guard value == folder.path || resetOnBlur() else {
+                        guard value == folder.path || (value.isEmpty && folder.returned) || resetOnBlur() else {
                             return leftOpen(value.isEmpty ? "The original path was cleared." : "The original path changed.")
                         }
                     } else {
