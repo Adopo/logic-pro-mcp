@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - `set_param_verified` writes the Compressor `ratio`, as Logic shows it (`unit: ":1"`) or as a slider step (`raw_ax_value`). It was read-only. Ran on Logic Pro 13.0 (7801) in fr-FR, macOS 27.0. Logic 13.0.1 and Logic 12.4 not run.
 - `set_param_verified` writes `dry`, `wet`, `predelay`, `decay_time`, `size`, `density` and `distance` of ChromaVerb, and `dry`, `wet`, `feedback`, `low_cut`, `high_cut`, `flutter_rate` and `flutter_intensity` of Tape Delay, in whole steps of Logic's own slider. They were read-only (#1939). Ran on Logic Pro 13.0 (7801) in fr-FR, macOS 27.0. Logic 13.0.1 and Logic 12.4 not run.
+- `set_param_verified` writes the Compressor `attack` and `release` (`unit: "ms"`), `makeup` (`"dB"`) and `knee` (`"none"`), as Logic shows them or as a slider step (`raw_ax_value`). They were read-only. Ran on Logic Pro 13.0 (7801) in fr-FR, macOS 27.0. Logic 13.0.1 and Logic 12.4 not run.
 
 ---
 
