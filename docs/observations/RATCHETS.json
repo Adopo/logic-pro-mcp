@@ -4976,6 +4976,7 @@
       "2026-12-25-undo-region-focus",
       "2026-12-26-routing-menu-close",
       "2026-12-28-controls-view-two-sliders",
+      "2026-12-28-stereo-out-strip-plugins",
       "2026-12-28-tempo-list-decimal-comma"
     ],
     "records_from_a_superseded_build": [
@@ -5560,6 +5561,7 @@
       "2026-12-25-undo-region-focus",
       "2026-12-26-routing-menu-close",
       "2026-12-28-controls-view-two-sliders",
+      "2026-12-28-stereo-out-strip-plugins",
       "2026-12-28-tempo-list-decimal-comma"
     ],
     "records_without_evidence": [
@@ -9519,6 +9521,7 @@
         "2026-12-25-undo-region-focus",
         "2026-12-26-routing-menu-close",
         "2026-12-28-controls-view-two-sliders",
+        "2026-12-28-stereo-out-strip-plugins",
         "2026-12-28-tempo-list-decimal-comma"
       ],
       "reason": "The measurement drives a live Logic by hand on a disposable project. Its readings are kept as evidence; there is no replay script."
@@ -9734,6 +9737,7 @@
         "2026-12-25-undo-region-focus",
         "2026-12-26-routing-menu-close",
         "2026-12-28-controls-view-two-sliders",
+        "2026-12-28-stereo-out-strip-plugins",
         "2026-12-28-tempo-list-decimal-comma"
       ],
       "reason": "The measurement drives a live Logic by hand on a disposable project. Its readings are kept as evidence; there is no replay script."
