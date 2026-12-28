@@ -5855,18 +5855,22 @@ func testIssue299CompressorRatioReadsActualDisplayWithoutAuthorizingAWrite(_ con
     #expect(fixture.controlsCheckboxPressCount.value == 0)
 }
 
-@Test(arguments: [false, true])
-func testIssue299CompressorAttackReadsActualDisplayWithoutAuthorizingAWrite(_ controls: Bool) async throws {
-    let fixture = controlsScalarReadFixture(label: "Attack", raw: 15, display: "15.0 ms", controls: controls)
+@Test(arguments: [("attack", "Attack", 30.0, "15.0 ms"), ("knee", "Knee", 7, "0.7"),
+                  ("release", "Release", 64, "210 ms"), ("makeup", "Make Up", 58, "+9.0 dB")], [false, true])
+func testIssue299CompressorScalarReadsItsDisplayWithoutAnAction(
+    _ parameter: (String, String, Double, String), _ controls: Bool
+) async throws {
+    let (param, label, raw, display) = parameter
+    let fixture = controlsScalarReadFixture(label: label, raw: raw, display: display, controls: controls)
     let originalView = fixture.currentPluginViewTitle
     let result = await AccessibilityChannel.defaultGetParamVerified(
-        params: parameterReadParams("attack"),
+        params: parameterReadParams(param),
         runtime: parameterReadRuntime(fixture)
     )
     let object = try #require(sharedJSONObject(result.message))
     #expect(object["state"] as? String == "A", "\(object)")
-    #expect(object["observed_raw"] as? Double == 15)
-    #expect(object["observed_display"] as? String == "15.0 ms")
+    #expect(object["observed_raw"] as? Double == raw)
+    #expect(object["observed_display"] as? String == display)
     #expect(object["raw_unit"] as? String == "raw_ax_value")
     #expect(object["parameter_read_status"] as? String == "read")
     #expect(fixture.currentPluginViewTitle == originalView)
@@ -5875,74 +5879,7 @@ func testIssue299CompressorAttackReadsActualDisplayWithoutAuthorizingAWrite(_ co
     #expect(fixture.controlsCheckboxPressCount.value == 0)
 }
 
-@Test func testIssue299CompressorAttackReadMetadataStillRefusesAWrite() async throws {
-    let fixture = controlsScalarReadFixture(label: "Attack", raw: 15, display: "15.0 ms", controls: true)
-    var params = parameterReadParams("attack")
-    params.merge([
-        "mode": "duplicate_applyback",
-        "value": "15",
-        "unit": "raw_ax_value",
-    ]) { _, new in new }
-    let result = await AccessibilityChannel.defaultSetParamVerified(
-        params: params,
-        runtime: parameterReadRuntime(fixture),
-        frontDocumentPath: { expectedPath }
-    )
-    let object = try #require(sharedJSONObject(result.message))
-    #expect(object["state"] as? String == "C", "\(object)")
-    #expect(object["error"] as? String == "unsupported_param_readback")
-    #expect(object["what_was_attempted"] as? String ==
-        "preflight the catalog-declared Controls-view actuation path for logic.stock.effect.compressor.attack")
-    #expect(object["what_was_observed"] as? String == "actuation_unmeasured")
-    #expect(!(try #require(object["write_attempted"] as? Bool)))
-    #expect(fixture.axActions.value.isEmpty)
-    expectNoScalarActions(fixture)
-    #expect(fixture.sliderWriteCount.value == 0)
-    #expect(fixture.controlsCheckboxPressCount.value == 0)
-}
-
-@Test(arguments: [false, true])
-func testIssue299CompressorKneeReadsVerbatimDisplayWithoutAuthorizingAWrite(_ controls: Bool) async throws {
-    let fixture = controlsScalarReadFixture(label: "Knee", raw: 37, display: "0.7", controls: controls)
-    let originalView = fixture.currentPluginViewTitle
-    let read = await AccessibilityChannel.defaultGetParamVerified(
-        params: parameterReadParams("knee"),
-        runtime: parameterReadRuntime(fixture)
-    )
-    let readObject = try #require(sharedJSONObject(read.message))
-    #expect(readObject["state"] as? String == "A", "\(readObject)")
-    #expect(readObject["observed_raw"] as? Double == 37)
-    #expect(readObject["observed_display"] as? String == "0.7")
-    #expect(readObject["raw_unit"] as? String == "raw_ax_value")
-    #expect(readObject["parameter_read_status"] as? String == "read")
-    #expect(fixture.currentPluginViewTitle == originalView)
-
-    let actionCountBeforeWrite = fixture.axActions.value.count
-    var writeParams = parameterReadParams("knee")
-    writeParams.merge([
-        "mode": "duplicate_applyback",
-        "value": "37",
-        "unit": "raw_ax_value",
-    ]) { _, new in new }
-    let write = await AccessibilityChannel.defaultSetParamVerified(
-        params: writeParams,
-        runtime: parameterReadRuntime(fixture),
-        frontDocumentPath: { expectedPath }
-    )
-    let writeObject = try #require(sharedJSONObject(write.message))
-    #expect(writeObject["state"] as? String == "C", "\(writeObject)")
-    #expect(writeObject["error"] as? String == "unsupported_param_readback")
-    #expect(writeObject["what_was_observed"] as? String == "actuation_unmeasured")
-    #expect(!(try #require(writeObject["write_attempted"] as? Bool)))
-    #expect(fixture.axActions.value.count == actionCountBeforeWrite)
-    expectNoScalarActions(fixture)
-    #expect(fixture.sliderWriteCount.value == 0)
-    #expect(fixture.controlsCheckboxPressCount.value == 0)
-}
-
 @Test(arguments: [
-    ("release", "Release", 64.0, "250 ms"),
-    ("makeup", "Make Up", 58.0, "+2.0 dB"),
     ("mix", "Mix", 52.0, "73.0 %"),
     ("input_gain", "Input Gain", 33.0, "-6.5 dB"),
     ("output_gain", "Output Gain", 47.0, "+1.0 dB"),
@@ -8910,6 +8847,48 @@ func testIssue955ReadRefusalReportsCleanupOfItsNewEditor(_ popupOpen: Bool) asyn
     #expect(fixture.controlsCheckboxPressCount.value == 0)
 }
 
+/// Picking a view rebuilds the editor's tree, and one read of it can then fail. A write now discards one such
+/// sample, as a read already did. A window that is gone or renamed still refuses.
+@Test(arguments: ["one_failed_read", "two_failed_reads", "renamed"])
+func writeSurvivesOneFailedReadOfTheEditorAfterAViewPick(_ fault: String) async throws {
+    let fixture = LiveFixture(controlsViewRowLabel: "Limiter On", viewSettleDelay: 0)
+    let b = fixture.builder
+    let failures = MutableBox(fault == "one_failed_read" ? 1 : fault == "two_failed_reads" ? 2 : 0)
+    let runtime = parameterReadRuntime(fixture, attributeRead: { element, attribute in
+        guard fixture.controlsViewMenuPressCount.value > 0, CFEqual(element, fixture.app),
+              attribute == kAXWindowsAttribute as String else { return nil }
+        if fault == "renamed" { b.setAttribute(b.element(1004), kAXTitleAttribute as String, "Another Track") }
+        guard failures.value > 0 else { return nil }
+        failures.value -= 1
+        return .failure(.init(raw: AXError.cannotComplete.rawValue))
+    })
+    let object = await runLive(fixture: fixture, params: controlsBooleanParams(), runtime: runtime)
+    let survives = fault == "one_failed_read"
+    #expect(object["state"] as? String == (survives ? "A" : "C"), "\(object)")
+    #expect(fixture.controlsCheckboxPressCount.value == (survives ? 1 : 0))
+}
+
+/// Measured 2026-12-28 (fr): one identity check between opening the editor and the write failed. The write was
+/// refused, its editor stayed open, and the next writes on the other plug-in refused on it.
+@Test(arguments: ["slot", "editor"])
+func writeThatLosesTheSlotClosesTheEditorItOpened(_ changed: String) async throws {
+    let fixture = LiveFixture(pluginWindowPresent: false, openWindowOnSlotPress: true)
+    let b = fixture.builder
+    let runtime = parameterReadRuntime(fixture, attributeRead: { element, attribute in
+        if CFEqual(element, b.element(1005)), attribute == kAXValueAttribute as String {
+            if changed == "slot" { b.setAttribute(b.element(1306), kAXDescriptionAttribute as String, "Noise Gate") }
+            else { b.setAttribute(b.element(1004), kAXTitleAttribute as String, "Another Track") }
+        }
+        return nil
+    }, legacyAttributeRead: true)
+    let object = await runLive(fixture: fixture, params: thresholdParams(), runtime: runtime)
+    #expect(object["state"] as? String == "C", "\(object)")
+    #expect(fixture.sliderWriteCount.value == 0)
+    #expect(fixture.targetOpenControlPressCount.value == 1)
+    // A window that no longer shows this track is never closed.
+    #expect(fixture.pluginCloseControlPressCount.value == (changed == "slot" ? 1 : 0), "\(object)")
+}
+
 @Test(arguments: ["project", "slot", "editor"])
 func testIssue955ReadDoesNotCloseAnEditorAfterOwnershipEnds(_ changed: String) async throws {
     let fixture = LiveFixture(pluginWindowPresent: false, openWindowOnSlotPress: true)
@@ -9267,6 +9246,29 @@ func compressorRatioRefusesWhatLogicCannotShow(_ value: String, _ unit: String, 
     #expect(result["reason"] as? String == "readback_mismatch")
     #expect(result["observed_display"] as? String == "3.9:1")
     #expect(result["write_attempted"] as? Bool == true)
+}
+
+/// The other rows with the same two sliders. Written and read back on Logic 13.0 (7801), fr-FR, 2026-12-28.
+@Test(arguments: [("attack", "Attack", "15", "ms", 30.0, "%.1f ms"), ("release", "Release", "250", "ms", 0, ""),
+                  ("release", "Release", "100", "ms", 52, "%.0f ms"), ("makeup", "Make Up", "-3.5", "dB", 33, "%+.1f dB"),
+                  ("knee", "Knee", "0.7", "none", 7, "%.1f")])
+func compressorScalarIsWrittenAsLogicShowsIt(
+    _ param: String, _ label: String, _ value: String, _ unit: String, _ step: Double, _ format: String
+) async throws {
+    let entry = try #require(OSCParameterTable.entry(plugin: OSCParameterTable.compressor, param: param))
+    guard case .numbers(let numbers) = entry.scale else { throw CancellationError() }
+    let fixture = chromaVerbSliderFixture(plugin: "Compressor", label: label, maximum: Double(numbers.count - 1),
+        display: { String(format: format.isEmpty ? "%.0f ms" : format, numbers[$0]) })
+    let result = await runLive(fixture: fixture, params: thresholdParams(value: value, unit: unit).merging(["param": param]) { _, new in new })
+    if format.isEmpty {
+        #expect(result["state"] as? String == "C" && "\(result)".contains("240 and 260"), "\(result)")
+        #expect(sliderWrites(fixture).isEmpty)
+        return
+    }
+    #expect(result["state"] as? String == "A", "\(result)")
+    #expect(result["observed_normalized"] as? Double == step)
+    #expect(result["requested_value"] as? Double == Double(value))
+    #expect(sliderWrites(fixture) == [fixture.builder.elementID(fixture.builder.element(299_602))])
 }
 
 private func sliderWrites(_ fixture: LiveFixture) -> [Int] {

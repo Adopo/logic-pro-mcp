@@ -48,6 +48,92 @@ struct ExportByPanelTests {
         #expect(lines[index - 1].contains("if frontmost is false then return"))
     }
 
+    @Test(arguments: [true, false])
+    func focusLossClosesOnlyTheOriginalFolderSheet(replaced: Bool) throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        model.focusStaysAway = true
+        model.changeEditorOnBlur = !replaced
+        model.replaceSheetOnBlur = replaced
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(outcome.stage == "folder_key_withheld")
+        #expect(model.keys.isEmpty && model.presses == 0)
+        #expect(model.sheetCancels == (replaced ? 0 : 1))
+        if replaced {
+            #expect(model.panelIsOpen())
+            let hint = try #require(outcome.hint)
+            #expect(hint.contains("left open"))
+            #expect(hint.contains("The sheet changed."))
+        } else {
+            #expect(!model.panelIsOpen())
+        }
+    }
+
+    @Test func foreignFrontWindowStopsWaitingBeforeAppKitClearsThePath() throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        model.focusStaysAway = true
+        model.backgroundDuringSheet = true
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(outcome.stage == "folder_key_withheld")
+        #expect(model.keys.isEmpty && model.presses == 0)
+        #expect(!model.panelIsOpen())
+    }
+
+    @Test(arguments: ["", "/user/edit/"], [false, true])
+    func backgroundResetRequiresTheVerifiedFocusedEditor(_ value: String, early: Bool) throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        model.pathOnDeactivation = value
+        model.deactivatesBeforePath = early
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(outcome.stage == "folder_key_withheld")
+        #expect(model.keys.isEmpty && model.presses == 0)
+        #expect(model.sheetCancels == (value.isEmpty ? 1 : 0))
+        if value.isEmpty { #expect(!model.panelIsOpen()) } else { #expect(model.panelIsOpen()) }
+    }
+
+    @Test(arguments: ["", "/another/folder/"])
+    func editedFolderIsLeftOpen(_ path: String) throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        model.focusStaysAway = true
+        model.editedPath = path
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(outcome.stage == "folder_key_withheld")
+        let hint = try #require(outcome.hint)
+        #expect(hint.contains("left open"))
+        let detail = path.isEmpty ? "The original path was cleared." : "The original path changed."
+        #expect(hint.contains(detail))
+        #expect(model.panelIsOpen() && model.sheetCancels == 0)
+        #expect(model.keys.isEmpty && model.presses == 0)
+    }
+
+    @Test("a folder sheet that Return leaves open is closed with its button and opened once more, and the folder is still proved", arguments: [1, 2])
+    func stayingFolderSheet(times: Int) throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        model.returnLeavesSheet = times
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(model.keys == [.confirm, .confirm] && model.sheetCancels == times)
+        #expect(!model.panelIsOpen())
+        if times == 1 {
+            #expect(outcome.state == .verified)
+        } else {
+            #expect(outcome.stage == "folder_not_proved" && model.presses == 0)
+        }
+    }
+
+    @Test("a folder sheet that stays with another path is not this run's to close")
+    func stayingFolderSheetWithAnotherPath() throws {
+        let place = try Place(), model = place.logic()
+        defer { place.scratch.remove() }
+        (model.returnLeavesSheet, model.pathAfterReturn) = (1, "/another/folder/")
+        let outcome = ProjectBounce.perform(place.request(), logic: model.logic)
+        #expect(outcome.stage == "folder_sheet_stays")
+        #expect(model.keys == [.confirm] && model.sheetCancels == 0 && model.presses == 0 && model.panelIsOpen())
+    }
+
     @Test("a project behind another one is bounced to the given folder and name, with the settings read from the window")
     func bouncesTheNamedProject() throws {
         let place = try Place(), model = place.logic()
